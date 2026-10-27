@@ -31,16 +31,24 @@ public interface Infos_AdministrateurAgencePayLoadRepository extends JpaReposito
     Optional<Infos_AdministrateurAgencePayLoad> findByLogin(@Param("login") String login);
 
     /** Un représentant par bureau — prend le premier utilisateur de chaque office_code distinct. */
+//    @Query("""
+//        SELECT i FROM Infos_AdministrateurAgencePayLoad i
+//        WHERE i.office_code IS NOT NULL
+//          AND i.office_code <> ''
+//          AND i.id = (
+//              SELECT MIN(i2.id) FROM Infos_AdministrateurAgencePayLoad i2
+//              WHERE i2.office_code = i.office_code
+//          )
+//        ORDER BY i.office_code
+//        """)
     @Query("""
-        SELECT i FROM Infos_AdministrateurAgencePayLoad i
-        WHERE i.office_code IS NOT NULL
-          AND i.office_code <> ''
-          AND i.id = (
-              SELECT MIN(i2.id) FROM Infos_AdministrateurAgencePayLoad i2
-              WHERE i2.office_code = i.office_code
-          )
-        ORDER BY i.office_code
-        """)
+    SELECT i FROM Infos_AdministrateurAgencePayLoad i
+    WHERE i.id = (
+        SELECT MIN(i2.id) FROM Infos_AdministrateurAgencePayLoad i2
+        WHERE i2.office_code = i.office_code
+    )
+    ORDER BY i.office_code
+    """)
     List<Infos_AdministrateurAgencePayLoad> findOneRepresentantParBureau();
 }
 

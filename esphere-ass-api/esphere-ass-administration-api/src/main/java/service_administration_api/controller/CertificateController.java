@@ -6,6 +6,7 @@ package service_administration_api.controller;
 
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -23,12 +24,14 @@ import service_administration_api.DTO.pooltpv.MotifActionDTO;
 import service_administration_api.DTO.pooltpv.SuspendCancelRequest;
 import service_administration_api.DTO.pooltpv.ResponseApi.RequestApiPoolTPV.InsuranceCertificateRequest;
 import service_administration_api.DTO.pooltpv.ResponseApiPoolTPV.ProductionPayloadResponse;
+import service_administration_api.DTO.pooltpv.HistoriqueActionDTO;
 import service_administration_api.entite.pooltpv.HistoriqueAction;
 import service_administration_api.entite.pooltpv.Infos_AdministrateurAgencePayLoad;
 import service_administration_api.entite.pooltpv.StockAttestation;
 import service_administration_api.repository.poolTPV.Infos_AdministrateurAgencePayLoadRepository;
 import service_administration_api.repository.poolTPV.StockAttestationRepository;
 import service_administration_api.service.CertificateService;
+import service_administration_api.service.StockSyncService;
 
 /**
  *
@@ -43,13 +46,16 @@ public class CertificateController {
     private final CertificateService service;
     private final Infos_AdministrateurAgencePayLoadRepository agentRepository;
     private final StockAttestationRepository stockRepository;
+    private final StockSyncService stockSyncService;
 
     public CertificateController(CertificateService service,
             Infos_AdministrateurAgencePayLoadRepository agentRepository,
-            StockAttestationRepository stockRepository) {
+            StockAttestationRepository stockRepository,
+            StockSyncService stockSyncService) {
         this.service = service;
         this.agentRepository = agentRepository;
         this.stockRepository = stockRepository;
+        this.stockSyncService = stockSyncService;
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -68,32 +74,32 @@ public class CertificateController {
         }
         String officeCode = agent.getOffice_code();
 
-        // ── 2. Vérification de l'existence d'un stock pour ce bureau ─
-        List<StockAttestation> stocks = stockRepository.findByOfficeCode(officeCode);
-        if (stocks.isEmpty()) {
-            return stockError(HttpStatus.UNPROCESSABLE_ENTITY, "STOCK.NOT_INIT");
-        }
-
-        // ── 3. Quantité demandée ─────────────────────────────────────
         int quantiteDemandee = request.productions().size();
-
-        // ── 4. Calcul du stock disponible total pour ce bureau ───────
-        int stockDisponible = stocks.stream()
-                .mapToInt(s -> s.getQuantiteDisponible() != null ? s.getQuantiteDisponible() : 0)
-                .sum();
-
-        // ── 5. Comparaison stock vs quantité demandée ────────────────
-        if (stockDisponible < quantiteDemandee) {
-            return stockError(HttpStatus.UNPROCESSABLE_ENTITY, "STOCK.INSUFFICIENT");
+        List<StockAttestation> stocks = stockRepository.findByOfficeCode(officeCode);
+        for (int tentative = 0; tentative < 2 && !stockSuffisant(stocks, quantiteDemandee); tentative++) {
+            // Ne jamais rejouer la production : seules les statistiques sont rechargées.
+            stockSyncService.syncBureau(officeCode, username);
+            stocks = stockRepository.findByOfficeCode(officeCode);
+        }
+        if (!stockSuffisant(stocks, quantiteDemandee)) {
+            return stockError(HttpStatus.UNPROCESSABLE_ENTITY,
+                    stocks.isEmpty() ? "STOCK.NOT_INIT" : "STOCK.INSUFFICIENT");
         }
 
         // ── Production (tous les contrôles sont passés) ──────────────
         System.out.println(request);
         ProductionPayloadResponse response = service.sendAndSave(request, username);
+        System.out.println("service_administration_api.controller.CertificateController.createCertificate() :"+response);
 
         return ResponseEntity
                 .status(response.status())
                 .body(response);
+    }
+
+    private boolean stockSuffisant(List<StockAttestation> stocks, int quantiteDemandee) {
+        return !stocks.isEmpty() && stocks.stream()
+                .mapToLong(s -> s.getQuantiteDisponible() != null ? s.getQuantiteDisponible() : 0)
+                .sum() >= quantiteDemandee;
     }
 
     /**
@@ -164,12 +170,14 @@ public class CertificateController {
         HttpHeaders headers = new HttpHeaders();
 
         // Indique au navigateur que c'est un fichier PDF
-        headers.setContentType(MediaType.APPLICATION_PDF);
+        String type = pdfBytes.length > 3 && pdfBytes[0] == '%' && pdfBytes[1] == 'P'
+                ? "application/pdf" : pdfBytes.length > 2 && (pdfBytes[0] & 0xff) == 0x89
+                ? "image/png" : "image/jpeg";
+        headers.setContentType(MediaType.parseMediaType(type));
 
         // "inline"     → affiche dans le navigateur
         // "attachment" → force le téléchargement
-        headers.setContentDispositionFormData("inline",
-                "certificat- reference" + reference + ".pdf");
+        headers.setContentDisposition(org.springframework.http.ContentDisposition.inline().build());
 
         headers.setContentLength(pdfBytes.length);
 
@@ -178,6 +186,34 @@ public class CertificateController {
                 .headers(headers)
                 .body(pdfBytes);
     }
+    
+    @GetMapping("/ref/{reference}/archive")
+public ResponseEntity<byte[]> downloadProductionArchive(
+        @PathVariable String reference // cette reference doit etre celui de la production
+) {
+    byte[] archiveBytes =
+        service.getProductionArchiveBytes(reference);
+
+    HttpHeaders headers = new HttpHeaders();
+
+    headers.setContentType(
+        MediaType.parseMediaType("application/zip")
+    );
+
+    headers.setContentDisposition(
+        ContentDisposition
+            .attachment()
+            .filename("production-" + reference + ".zip")
+            .build()
+    );
+
+    headers.setContentLength(archiveBytes.length);
+
+    return ResponseEntity
+        .ok()
+        .headers(headers)
+        .body(archiveBytes);
+}
     
      @GetMapping("/{id}/download")
     public ResponseEntity<byte[]> downloadPdf(
@@ -283,17 +319,17 @@ public class CertificateController {
     //              GET /certificates/historique/office/{officeCode}/{typeAction}
     // ════════════════════════════════════════════════════════════════
     @GetMapping("/{reference}/historique")
-    public ResponseEntity<List<HistoriqueAction>> historiqueRef(@PathVariable String reference) {
+    public ResponseEntity<List<HistoriqueActionDTO>> historiqueRef(@PathVariable String reference) {
         return ResponseEntity.ok(service.getHistoriqueByReference(reference));
     }
 
     @GetMapping("/historique/office/{officeCode}")
-    public ResponseEntity<List<HistoriqueAction>> historiqueOffice(@PathVariable String officeCode) {
+    public ResponseEntity<List<HistoriqueActionDTO>> historiqueOffice(@PathVariable String officeCode) {
         return ResponseEntity.ok(service.getHistoriqueByOffice(officeCode));
     }
 
     @GetMapping("/historique/office/{officeCode}/{typeAction}")
-    public ResponseEntity<List<HistoriqueAction>> historiqueOfficeType(
+    public ResponseEntity<List<HistoriqueActionDTO>> historiqueOfficeType(
             @PathVariable String officeCode,
             @PathVariable String typeAction) {
         return ResponseEntity.ok(service.getHistoriqueByOfficeAndType(officeCode, typeAction));

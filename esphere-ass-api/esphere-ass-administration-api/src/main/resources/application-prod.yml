@@ -132,3 +132,9 @@ logging:
     name: ${LOG_PATH:C:/zen-it-biometrie/logs}/esphere-ass-admin.log
     max-size: 50MB
     max-history: 30
+
+# ASAC : la clé de production doit être fournie par le serveur Windows.
+api:
+  external:
+    base-url: https://eattestation-api.asac.cm/api/v1
+  X-App-Id: ${ASAC_APP_ID}

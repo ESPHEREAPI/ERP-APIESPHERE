@@ -21,5 +21,10 @@ public record ProductionPayloadResponse (
     String message,          // "La demande d'édition a été effectuée avec succès"
 
     @JsonProperty("data")
-    ProductionPayloadData data      // L'objet principal retourné
-) {}
+    ProductionPayloadData data,
+    @com.fasterxml.jackson.annotation.JsonIgnore String rawResponse
+) {
+    public ProductionPayloadResponse(Integer status, String message, ProductionPayloadData data) {
+        this(status, message, data, null);
+    }
+}

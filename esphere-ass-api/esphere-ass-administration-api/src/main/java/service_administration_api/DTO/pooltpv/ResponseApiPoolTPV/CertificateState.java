@@ -14,7 +14,14 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 // CertificateState.java — NOUVELLE CLASSE
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CertificateState(
-    @JsonProperty("name")  String name,   // "active"
-    @JsonProperty("label") String label   // "Active"
-) {}
+        @JsonProperty("name")
+        String name, // "active"
+        @JsonProperty("label")
+        String label, // "Active"
+        @JsonProperty("valid")
 
+        Boolean valid,
+        @JsonProperty("verdict")
+        String verdict) {
+
+}

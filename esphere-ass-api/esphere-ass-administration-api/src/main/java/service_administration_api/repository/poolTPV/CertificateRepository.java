@@ -24,6 +24,7 @@ public interface CertificateRepository extends JpaRepository<CertificatePlayLoad
 
     // Trouve un certificat par sa référence externe
     Optional<CertificatePlayLoad> findByReference(String reference);
+    Optional<CertificatePlayLoad> findByChildReference(String reference);
 
     // Certificats dont le PDF n'a pas encore été téléchargé
     @Query("SELECT c FROM CertificatePlayLoad c WHERE c.pdfBytes IS NULL")

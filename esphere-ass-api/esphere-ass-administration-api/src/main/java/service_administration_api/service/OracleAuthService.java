@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import service_administration_api.DTO.ApiResponse;
 import service_administration_api.DTO.RoleDTO;
 import service_administration_api.DTO.UserDTO;
@@ -27,10 +28,12 @@ import service_administration_api.utils.JwtExpiration;
 import java.util.Date;
 import service_administration_api.entite.Intermediaire;
 import service_administration_api.entite.PosteTravail;
+import service_administration_api.entite.ZenUser;
 import service_administration_api.entite.pooltpv.Infos_AdministrateurAgencePayLoad;
 import service_administration_api.exception.UserNotFoundException;
 import service_administration_api.repository.IntermediaireRepository;
 import service_administration_api.repository.PosteTravailRepository;
+import service_administration_api.repository.ZenUserRepository;
 import service_administration_api.repository.poolTPV.Infos_AdministrateurAgencePayLoadRepository;
 
 /**
@@ -67,6 +70,10 @@ public class OracleAuthService {
     private IntermediaireRepository intermediaireRepository;
     @Autowired
     private Infos_AdministrateurAgencePayLoadRepository administrateurAgencePayLoadRepository;
+    @Autowired
+    private ZenUserRepository zenUserRepository;
+
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(12);
 
     // Stockage en mémoire des refresh tokens actifs
     // En production, utiliser Redis ou une base de données
@@ -99,111 +106,199 @@ public class OracleAuthService {
     }
 
     /**
-     * 🔐 Authentification complète avec génération de tokens JWT ✅ Retourne
-     * UserSessionDTO avec expiresAt en timestamp (long)
+     * Authentification hybride :
+     *   - Si l'utilisateur est migré (BCrypt en base) → vérifie le hash, Oracle non sollicité
+     *   - Sinon → vérifie via Oracle JDBC, puis persiste le hash BCrypt (migration transparente)
      */
     public ApiResponse<UserSessionDTO> authenticate(String username, String password) {
-        logger.info("Authentication attempt for user: {}", username);
+        logger.info("Tentative de connexion : {}", username);
+        final String userUpper = username.toUpperCase();
+        // Oracle 11g : mots de passe insensibles à la casse (SEC_CASE_SENSITIVE_LOGON=FALSE)
+        final String passUpper = password != null ? password.toUpperCase() : "";
+        final Date now = new Date();
 
-        // Vérifier si l'utilisateur existe
-        String accountStatus = getAccountStatus(username);
+        // ── Étape 1 : chercher l'utilisateur dans ZEN_USERS ──────────────────
+        ZenUser zenUser = zenUserRepository.findByUsername(userUpper).orElse(null);
+
+        if (zenUser != null && !zenUser.isActive()) {
+            logger.warn("Compte désactivé : {}", userUpper);
+            return ApiResponse.error("Compte désactivé. Contactez votre administrateur.", "ACCOUNT_DISABLED");
+        }
+
+        // ── Étape 2 : utilisateur déjà migré → vérification BCrypt ───────────
+        if (zenUser != null && zenUser.isOracleMigrated() && zenUser.hasPasswordHash()) {
+            logger.info("Utilisateur migré — vérification BCrypt : {}", userUpper);
+
+            if (passwordEncoder.matches(passUpper, zenUser.getPasswordHash())) {
+                zenUserRepository.updateLastLogin(userUpper, now);
+                logger.info("Connexion BCrypt réussie : {}", userUpper);
+                return buildSession(userUpper, false);
+            }
+
+            // BCrypt échoue → fallback Oracle (ex: mot de passe changé côté Oracle depuis la migration)
+            logger.warn("BCrypt KO pour {} — tentative fallback Oracle", userUpper);
+            if (tryOracleLogin(userUpper, passUpper)) {
+                // Resynchroniser le hash BCrypt avec le nouveau mot de passe Oracle
+                String newHash = passwordEncoder.encode(passUpper);
+                zenUserRepository.migrateUser(userUpper, newHash, now);
+                logger.info("Hash BCrypt resynchronisé via Oracle pour : {}", userUpper);
+                return buildSession(userUpper, false);
+            }
+
+            logger.warn("Mot de passe incorrect (BCrypt + Oracle) pour : {}", userUpper);
+            return ApiResponse.error("Identifiants incorrects.", "INVALID_PASSWORD");
+        }
+
+        // ── Étape 3 : non migré → vérification Oracle ────────────────────────
+        logger.info("Utilisateur non migré — vérification Oracle : {}", userUpper);
+
+        String accountStatus = getAccountStatus(userUpper);
         if (accountStatus == null) {
-            logger.warn("User not found: {}", username);
-            return ApiResponse.error("Utilisateur inexistant", "USER_NOT_FOUND");
+            logger.warn("Compte Oracle introuvable : {}", userUpper);
+            return ApiResponse.error("Utilisateur introuvable.", "USER_NOT_FOUND");
         }
 
-        // Vérifier le statut du compte
         switch (accountStatus) {
-            case "LOCKED":
-            case "LOCKED(TIMED)":
-                logger.warn("Account locked for user: {}", username);
-                return ApiResponse.error("Compte verrouillé", "ACCOUNT_LOCKED");
-
-            case "EXPIRED":
-            case "EXPIRED & LOCKED":
-                logger.warn("Password expired for user: {}", username);
-                return ApiResponse.error("Mot de passe expiré", "PASSWORD_EXPIRED");
-
-            case "EXPIRED(GRACE)":
-                logger.warn("Password in grace period for user: {}", username);
-                return ApiResponse.error("Mot de passe expiré (période de grâce)", "PASSWORD_GRACE");
-
-            /**
-             * 🔐 Authentification complète avec génération de tokens JWT ✅
-             */
-            // ... votre code de vérification ...
-            case "OPEN":
-                if (!tryOracleLogin(username, password)) {
-                    logger.warn("Invalid password for user: {}", username);
-                    return ApiResponse.error("Mot de passe incorrect", "INVALID_PASSWORD");
+            case "LOCKED", "LOCKED(TIMED)" -> {
+                return ApiResponse.error("Compte Oracle verrouillé.", "ACCOUNT_LOCKED");
+            }
+            case "EXPIRED", "EXPIRED & LOCKED" -> {
+                return ApiResponse.error("Mot de passe Oracle expiré.", "PASSWORD_EXPIRED");
+            }
+            case "EXPIRED(GRACE)" -> {
+                return ApiResponse.error("Mot de passe Oracle expiré (période de grâce).", "PASSWORD_GRACE");
+            }
+            case "OPEN" -> {
+                if (!tryOracleLogin(userUpper, passUpper)) {
+                    logger.warn("Mot de passe Oracle incorrect : {}", userUpper);
+                    return ApiResponse.error("Identifiants incorrects.", "INVALID_PASSWORD");
                 }
-
-                try {
-                    String token = jwtTokenProvider.generateToken(username);
-                    String refreshToken = jwtTokenProvider.generateRefreshToken(username);
-
-                    // ⭐ Calculer la date d'expiration en Date (pas LocalDateTime)
-                    long expiresAtTimestamp = jwtTokenProvider.calculateExpirationTimestamp();
-                    Date expiresAt = new Date(expiresAtTimestamp);
-
-                    // Vérification de sécurité
-                    Date now = new Date();
-                    logger.info("🕐 Token expiration check:");
-                    logger.info("  Now: {}", now);
-                    logger.info("  ExpiresAt: {}", expiresAt);
-                    logger.info("  Diff (minutes): {}", (expiresAt.getTime() - now.getTime()) / 60000);
-
-                    if (expiresAt.before(now)) {
-                        logger.error("❌ CRITICAL: expiresAt is in the past!");
-                        expiresAt = new Date(System.currentTimeMillis() + 86400000); // Force 24 
-                    }
-
-                    activeRefreshTokens.put(username, refreshToken);
-
-                    UserDTO userDTO = mapper.mapUserSessionDTOByuserDTO(username);
-                    if (userDTO == null) {
-                        userDTO = createDefaultUserDTO(username);
-                    }
-
-                    PosteTravail p = posteTravailRepository.posteTravailByUsername(username.toUpperCase());
-                    // Vérification si l'utilisateur existe
-                    if (p == null) {
-                        throw new UserNotFoundException("Utilisateur introuvable : " + username);
-                    }
-                    int codeint = p.getCodeinte();
-                    Intermediaire intermediaire = intermediaireRepository.findByCodeInte(codeint).orElseThrow(() -> new UserNotFoundException("Intermediaire introuvable code : " + username));
-
-                    Infos_AdministrateurAgencePayLoad infos = administrateurAgencePayLoadRepository
-                            .findByLogin(username)
-                            .orElseThrow(() -> new RuntimeException(
-                            "Login introuvable, veuillez contacter votre administrateur"));
-                    // ⭐ Créer la session avec Date
-                    UserSessionDTO session = new UserSessionDTO(
-                            userDTO,
-                            token,
-                            refreshToken,
-                            expiresAt,
-                            infos.getUsername()
-                    );
-                    session.setAgencyCode(intermediaire.getCodeInte().toString()
-                    );
-
-                    session.setAgencyName(intermediaire.getRaiSocIn());
-                    session.setCompanyName(compagny_name);
-                    session.setAgencyCode(infos.getOffice_code());
-                    logger.info("✅ Authentication successful for user: {}", username);
-                    return ApiResponse.success("Connexion réussie", session);
-
-                } catch (Exception e) {
-                    logger.error("Error generating tokens for user: {}", username, e);
-                    return ApiResponse.error("Erreur lors de la génération des tokens", "TOKEN_GENERATION_ERROR");
-                }
-
-            default:
-                logger.warn("Unknown account status for user {}: {}", username, accountStatus);
+            }
+            default -> {
+                logger.warn("Statut Oracle inconnu pour {} : {}", userUpper, accountStatus);
                 return ApiResponse.error("État du compte inconnu : " + accountStatus, "UNKNOWN_STATUS");
+            }
         }
 
+        // ── Étape 4 : Oracle OK → persister le hash BCrypt (migration) ────────
+        String hash = passwordEncoder.encode(passUpper);
+        if (zenUser != null) {
+            zenUserRepository.migrateUser(userUpper, hash, now);
+            logger.info("Utilisateur migré vers BCrypt : {}", userUpper);
+        } else {
+            // Cas exceptionnel : utilisateur absent de ZEN_USERS (créé après V18)
+            PosteTravail p = posteTravailRepository.posteTravailByUsername(userUpper);
+            ZenUser nouveau = ZenUser.builder()
+                    .username(userUpper)
+                    .passwordHash(hash)
+                    .nomComplet(p != null ? p.getNomimpat() : null)
+                    .email(p != null ? p.getMailuser() : null)
+                    .gsm(p != null && p.getGsmUser() != null ? p.getGsmUser().toString() : null)
+                    .codeAgence(p != null ? p.getCodeinte() : null)
+                    .codeProfil(p != null && p.getCodpropr() != null ? p.getCodpropr().getCodeprof() : null)
+                    .langue(p != null && p.getCodelang() != null ? p.getCodelang() : "FR")
+                    .isActive(1)
+                    .isOracleMigrated(1)
+                    .firstLoginAt(now)
+                    .lastLoginAt(now)
+                    .build();
+            zenUserRepository.save(nouveau);
+            logger.info("Nouveau ZenUser créé et migré : {}", userUpper);
+        }
+
+        return buildSession(userUpper, false);
+    }
+
+    /**
+     * Authentification directe via Oracle — utilisée exclusivement pour le portail Payload.
+     * Aucune vérification dans ZEN_USERS, aucune migration BCrypt.
+     * Le compte doit exister dans POSTE_TRAVAIL (NOM_UTIL) et avoir un statut OPEN dans Oracle.
+     */
+    public ApiResponse<UserSessionDTO> authenticateViaOracle(String username, String password) {
+        final String userUpper = username.toUpperCase();
+        logger.info("Authentification Oracle directe (portail Payload) : {}", userUpper);
+
+        String accountStatus = getAccountStatus(userUpper);
+        if (accountStatus == null) {
+            logger.warn("Compte Oracle introuvable : {}", userUpper);
+            return ApiResponse.error("Utilisateur introuvable.", "USER_NOT_FOUND");
+        }
+
+        switch (accountStatus) {
+            case "LOCKED", "LOCKED(TIMED)" ->
+                    { return ApiResponse.error("Compte Oracle verrouillé.", "ACCOUNT_LOCKED"); }
+            case "EXPIRED", "EXPIRED & LOCKED" ->
+                    { return ApiResponse.error("Mot de passe Oracle expiré.", "PASSWORD_EXPIRED"); }
+            case "EXPIRED(GRACE)" ->
+                    { return ApiResponse.error("Mot de passe Oracle expiré (période de grâce).", "PASSWORD_GRACE"); }
+            case "OPEN" -> {
+                if (!tryOracleLogin(userUpper, password)) {
+                    logger.warn("Mot de passe Oracle incorrect (Payload) : {}", userUpper);
+                    return ApiResponse.error("Identifiants incorrects.", "INVALID_PASSWORD");
+                }
+            }
+            default -> {
+                logger.warn("Statut Oracle inconnu pour {} : {}", userUpper, accountStatus);
+                return ApiResponse.error("État du compte inconnu : " + accountStatus, "UNKNOWN_STATUS");
+            }
+        }
+
+        logger.info("Authentification Oracle Payload réussie : {}", userUpper);
+        return buildSession(userUpper, true);
+    }
+
+    /**
+     * Construit la UserSessionDTO + JWT après authentification réussie.
+     *
+     * @param requireAgenceInfos ZEN_INFOS_ADMIN_AGENCE (Infos_AdministrateurAgencePayLoad) n'est
+     *        utile qu'au portail PAYLOAD (digitalisation attestations) ; le portail ESPHERE ne
+     *        traite pas cette table et ne doit pas être bloqué par son absence.
+     */
+    private ApiResponse<UserSessionDTO> buildSession(String username, boolean requireAgenceInfos) {
+        try {
+            String token        = jwtTokenProvider.generateToken(username);
+            String refreshToken = jwtTokenProvider.generateRefreshToken(username);
+            Date   expiresAt    = new Date(jwtTokenProvider.calculateExpirationTimestamp());
+
+            if (expiresAt.before(new Date())) {
+                expiresAt = new Date(System.currentTimeMillis() + 86_400_000L);
+            }
+
+            activeRefreshTokens.put(username, refreshToken);
+
+            UserDTO userDTO = mapper.mapUserSessionDTOByuserDTO(username);
+            if (userDTO == null) userDTO = createDefaultUserDTO(username);
+
+            PosteTravail p = posteTravailRepository.posteTravailByUsername(username);
+            if (p == null) throw new UserNotFoundException("POSTE_TRAVAIL introuvable : " + username);
+
+            Intermediaire intermediaire = intermediaireRepository
+                    .findByCodeInte(p.getCodeinte())
+                    .orElseThrow(() -> new UserNotFoundException("Intermédiaire introuvable pour : " + username));
+
+            String userapiasac = null;
+            String officeCode = null;
+            if (requireAgenceInfos) {
+                Infos_AdministrateurAgencePayLoad infos = administrateurAgencePayLoadRepository
+                        .findByLogin(username)
+                        .orElseThrow(() -> new RuntimeException(
+                                "Login introuvable dans ZEN_INFOS_ADMIN_AGENCE — contactez l'administrateur."));
+                userapiasac = infos.getUsername();
+                officeCode = infos.getOffice_code();
+            }
+
+            UserSessionDTO session = new UserSessionDTO(userDTO, token, refreshToken, expiresAt, userapiasac);
+            session.setAgencyName(intermediaire.getRaiSocIn());
+            session.setAgencyCode(officeCode);
+            session.setCompanyName(compagny_name);
+
+            logger.info("Session créée avec succès pour : {}", username);
+            return ApiResponse.success("Connexion réussie", session);
+
+        } catch (Exception e) {
+            logger.error("Erreur lors de la création de session pour {} : {}", username, e.getMessage(), e);
+            return ApiResponse.error("Erreur lors de la génération des tokens.", "TOKEN_GENERATION_ERROR");
+        }
     }
 
     /**

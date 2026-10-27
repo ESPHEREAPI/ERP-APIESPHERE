@@ -4,12 +4,9 @@
  */
 package service_administration_api.repository.poolTPV;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import service_administration_api.entite.pooltpv.ProductionPayload;
 
 /**
@@ -26,6 +23,9 @@ public interface ProductionPayloadRepository extends JpaRepository<ProductionPay
     List<ProductionPayload> findByOfficeCode(String officeCode);
     List<ProductionPayload> findByOfficeCodeAndReferenceIsNotNullOrderByCreatedAtDesc(String officeCode);
      List<ProductionPayload>findByReference(String reference);
+     Optional<ProductionPayload> findFirstByReference(String reference);
+ 
+     //Optional<ProductionPayload> findByIdOptional(Long id);
     
 
     // Requête JPQL personnalisée pour Oracle

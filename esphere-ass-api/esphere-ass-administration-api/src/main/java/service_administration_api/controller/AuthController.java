@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import service_administration_api.DTO.ApiResponse;
 import service_administration_api.DTO.LoginResponseDTO;
+import service_administration_api.DTO.MenuTreeItemDTO;
 import service_administration_api.DTO.UserSessionDTO;
 import service_administration_api.entite.PosteTravail;
 import service_administration_api.entite.pooltpv.Infos_AdministrateurAgencePayLoad;
@@ -23,6 +24,7 @@ import service_administration_api.enums.ProfilType;
 import service_administration_api.mapper.MapperDtoImpl;
 import service_administration_api.repository.InfosAdminAgenceRepository;
 import service_administration_api.repository.PosteTravailRepository;
+import service_administration_api.service.ModuleAccessService;
 import service_administration_api.service.OracleAuthService;
 import service_administration_api.service.StockSyncService;
 
@@ -51,6 +53,8 @@ public class AuthController {
     private InfosAdminAgenceRepository agenceRepository;
     @Autowired
     private StockSyncService stockSyncService;
+    @Autowired
+    private ModuleAccessService moduleAccessService;
 
     /**
      * 🔐 Endpoint de connexion POST /auth/users/login
@@ -58,6 +62,8 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<UserSessionDTO>> login(@RequestBody LoginResponseDTO request) {
         logger.info("Login request received for user: {}", request.getUsername());
+        logger.info("*********", request.getPassword());
+        System.out.println("request data : "+request);
         ProfilType profilType = request.getProfilType();
         // Valider les entrées
         if (request.getUsername() == null || request.getUsername().trim().isEmpty()) {
@@ -70,11 +76,11 @@ public class AuthController {
                     .body(ApiResponse.error("Password requis", "MISSING_PASSWORD"));
         }
 
-        // Authentifier
-        ApiResponse<UserSessionDTO> response = authService.authenticate(
-                request.getUsername(),
-                request.getPassword()
-        );
+        // Portail PAYLOAD → Oracle direct (pas de ZEN_USERS ni BCrypt)
+        // Portail ESPHERE  → hybride ZEN_USERS + BCrypt avec migration transparente
+        ApiResponse<UserSessionDTO> response = (ProfilType.PAYLOAD == profilType)
+                ? authService.authenticateViaOracle(request.getUsername(), request.getPassword())
+                : authService.authenticate(request.getUsername(), request.getPassword());
         
         // Retourner la réponse avec le bon code HTTP
         if (response.isSuccess()) {
@@ -188,6 +194,63 @@ public class AuthController {
         } else {
             logger.warn("Token verification failed: {}", response.getMessage());
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
+        }
+    }
+
+    /**
+     * 🔑 Modules accessibles pour un utilisateur GET /auth/modules/{username}
+     *
+     * Retourne la liste des codes modules Angular autorisés,
+     * déduits de MENU_PROFIL_USER (profil) et MENU_POSTE_TRAVAIL (overrides).
+     */
+    @GetMapping("/modules/{username}")
+    public ResponseEntity<ApiResponse<List<String>>> getUserModules(
+            @PathVariable String username) {
+        logger.info("Demande de modules pour : {}", username);
+        try {
+            List<String> modules = moduleAccessService.getModulesForUser(username);
+            return ResponseEntity.ok(ApiResponse.success("Modules chargés", modules));
+        } catch (Exception e) {
+            logger.error("Erreur résolution modules pour {} : {}", username, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Erreur lors du chargement des modules", "MODULE_ERROR"));
+        }
+    }
+
+    /**
+     * 📋 Sous-menus Oracle accessibles pour un utilisateur et un module Angular
+     * GET /auth/menus/{username}/{moduleCode}?lang=FR
+     */
+    @GetMapping("/menus/{username}/{moduleCode}")
+    public ResponseEntity<ApiResponse<List<service_administration_api.DTO.SubMenuItemDTO>>> getSubMenus(
+            @PathVariable String username,
+            @PathVariable String moduleCode,
+            @RequestParam(defaultValue = "FR") String lang) {
+        try {
+            var menus = moduleAccessService.getSubMenusForUser(username, moduleCode, lang);
+            return ResponseEntity.ok(ApiResponse.success("Sous-menus chargés", menus));
+        } catch (Exception e) {
+            logger.error("Erreur sous-menus module={} user={} : {}", moduleCode, username, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Erreur chargement sous-menus", "SUBMENU_ERROR"));
+        }
+    }
+
+    /**
+     * 🌳 Arbre des menus Oracle pour un module Angular GET /auth/menu-tree/{username}/{moduleCode}
+     * Retourne les menus de premier niveau avec leurs sous-menus (MENUASSO).
+     */
+    @GetMapping("/menu-tree/{username}/{moduleCode}")
+    public ResponseEntity<ApiResponse<List<MenuTreeItemDTO>>> getMenuTree(
+            @PathVariable String username,
+            @PathVariable String moduleCode) {
+        try {
+            var tree = moduleAccessService.getMenuTreeForUser(username, moduleCode);
+            return ResponseEntity.ok(ApiResponse.success("Arbre menus chargé", tree));
+        } catch (Exception e) {
+            logger.error("Erreur arbre menus module={} user={} : {}", moduleCode, username, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Erreur chargement arbre menus", "MENU_TREE_ERROR"));
         }
     }
 

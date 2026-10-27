@@ -1,6 +1,7 @@
 package service_administration_api.config;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Arrays;
@@ -30,6 +31,9 @@ public class SecurityConfig {
 
     @Autowired
     private JwtAuthFilter jwtAuthFilter;
+
+    @Autowired
+    private ModuleAuthorizationFilter moduleAuthorizationFilter;
 
     /**
      * Patterns d'origines autorisées — supporte les wildcards via
@@ -69,6 +73,7 @@ public class SecurityConfig {
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                 .anyRequest().authenticated()
@@ -77,7 +82,8 @@ public class SecurityConfig {
                 .authenticationEntryPoint(this::handleUnauthorized)
                 .accessDeniedHandler(this::handleForbidden)
             )
-            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterAfter(moduleAuthorizationFilter, JwtAuthFilter.class);
 
         return http.build();
     }

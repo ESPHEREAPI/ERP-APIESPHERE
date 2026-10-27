@@ -7,6 +7,7 @@ import java.io.Serializable;
 import java.time.LocalDate;
 //@Getter
 //@Setter
+
 @Entity
 @Table(name = "ZEN_ATTDIG_ASAC")
 
@@ -36,6 +37,25 @@ public class ZenAttdigAsac implements Serializable {
 
     @Column(name = "PRIME_RC")
     private Integer primeRc;
+    @Column(name = "DTA")
+    private Integer vignette;
+    @Column(name = "PRIME_NETTE")
+    private Integer prime_nette;
+    @Column(name = "PRIME_TOTALE")
+    private Integer prime_total;
+    @Column(name = "TVA")
+    private Integer tva;
+    @Column(name = "CODE_EXONERATION")
+    private String code_exoneration;
+    @Column(name = "CARTE_ROSE")
+    private Integer carte_rose;
+    @Column(name = "FICHIER_CENTRAL")
+    private Integer fichier_central;
+    @Column(name = "ACCESSOIRES")
+    private Integer accessoires;
+//     @Column(name = "USAGE_DU_VEHICULE")
+//     private String usage_vehicule;
+    
 
     // Véhicule
     @Column(name = "ENERGIE_DU_VEHICULE")
@@ -131,20 +151,35 @@ public class ZenAttdigAsac implements Serializable {
 
     @Column(name = "DATE_DE_DELIVRANCE_PERMIS")
     private LocalDate dateDelivrancePermis;
-    
-        @Column(name = "CODE_ASSURE")
+
+    @Column(name = "CODE_ASSURE")
     private String codeassure;
-        
-          @Column(name = "PROFESSION_DE_L_ASSURE")
-    private String codeassureprof;
-          
-            @Column(name = "VILLE_DE_L_ASSURE")
+
+    @Column(name = "PROFESSION_DE_L_ASSURE")
+    private String insured_profession;
+
+    @Column(name = "LIB_PROFESSION_DE_L_ASSURE")
+    private String libProfession;
+
+    @Column(name = "VILLE_DE_L_ASSURE")
     private String assureville;
-           @Column(name = "TAXPAYER_NUMBER")
-    private String numerocontribuable;    
-           
-            @Column(name = "VEHICLE_GROSS_WEIGHT")
+    @Column(name = "TAXPAYER_NUMBER")
+    private String numerocontribuable;
+
+    @Column(name = "VEHICLE_GROSS_WEIGHT")
     private Integer vehiculpoids;
+    @Column(name = "CYLINDREE")
+    private Integer vehicle_displacement;
+    @Column(name = "PAYLOAD_CAPACITY")
+    private Integer payload_capacity;
+    @Column(name = "CIVIL_LIABILITY")
+    private Boolean civil_liability;
+    @Column(name = "VEHICLE_DUAL_CONTROL")
+    private Boolean vehicle_dual_control;
+    @Column(name = "VEHICLE_IS_UTILITY")
+    private Boolean vehicle_is_utility;
+    @Column(name = "VEHICLE_ENGINE_TYPE")
+    private Boolean vehicle_engine_type;
 
     public String getCodeassure() {
         return codeassure;
@@ -154,12 +189,27 @@ public class ZenAttdigAsac implements Serializable {
         this.codeassure = codeassure;
     }
 
-    public String getCodeassureprof() {
-        return codeassureprof;
+    public String getInsured_profession() {
+        return insured_profession;
     }
 
-    public void setCodeassureprof(String codeassureprof) {
-        this.codeassureprof = codeassureprof;
+    public String getLibProfession() {
+        return libProfession;
+    }
+
+    public void setLibProfession(String libProfession) {
+        this.libProfession = libProfession;
+    }
+
+//    public String getCodeassureprof() {
+//        return codeassureprof;
+//    }
+//
+//    public void setCodeassureprof(String codeassureprof) {
+//        this.codeassureprof = codeassureprof;
+//    }
+    public void setInsured_profession(String insured_profession) {
+        this.insured_profession = insured_profession;
     }
 
     public String getAssureville() {
@@ -185,8 +235,6 @@ public class ZenAttdigAsac implements Serializable {
     public void setVehiculpoids(Integer vehiculpoids) {
         this.vehiculpoids = vehiculpoids;
     }
-            
-           
 
     public String getImmatriculation() {
         return immatriculation;
@@ -475,6 +523,119 @@ public class ZenAttdigAsac implements Serializable {
     public void setDateDelivrancePermis(LocalDate dateDelivrancePermis) {
         this.dateDelivrancePermis = dateDelivrancePermis;
     }
+
+    public Integer getVehicle_displacement() {
+        return vehicle_displacement;
+    }
+
+    public void setVehicle_displacement(Integer vehicle_displacement) {
+        this.vehicle_displacement = vehicle_displacement;
+    }
+
+    public Integer getPayload_capacity() {
+        return payload_capacity;
+    }
+
+    public void setPayload_capacity(Integer payload_capacity) {
+        this.payload_capacity = payload_capacity;
+    }
+
+    public Boolean getCivil_liability() {
+        return civil_liability;
+    }
+
+    public void setCivil_liability(Boolean civil_liability) {
+        this.civil_liability = civil_liability;
+    }
+
+    public Boolean getVehicle_dual_control() {
+        return vehicle_dual_control;
+    }
+
+    public void setVehicle_dual_control(Boolean vehicle_dual_control) {
+        this.vehicle_dual_control = vehicle_dual_control;
+    }
+
+    public Boolean getVehicle_is_utility() {
+        return vehicle_is_utility;
+    }
+
+    public void setVehicle_is_utility(Boolean vehicle_is_utility) {
+        this.vehicle_is_utility = vehicle_is_utility;
+    }
+
+    public Boolean getVehicle_engine_type() {
+        return vehicle_engine_type;
+    }
+
+    public void setVehicle_engine_type(Boolean vehicle_engine_type) {
+        this.vehicle_engine_type = vehicle_engine_type;
+    }
+
+    public Integer getVignette() {
+        return vignette;
+    }
+
+    public void setVignette(Integer vignette) {
+        this.vignette = vignette;
+    }
+
+    public Integer getPrime_nette() {
+        return prime_nette;
+    }
+
+    public void setPrime_nette(Integer prime_nette) {
+        this.prime_nette = prime_nette;
+    }
+
+    public Integer getPrime_total() {
+        return prime_total;
+    }
+
+    public void setPrime_total(Integer prime_total) {
+        this.prime_total = prime_total;
+    }
+
+    public Integer getTva() {
+        return tva;
+    }
+
+    public void setTva(Integer tva) {
+        this.tva = tva;
+    }
+
+    public String getCode_exoneration() {
+        return code_exoneration;
+    }
+
+    public void setCode_exoneration(String code_exoneration) {
+        this.code_exoneration = code_exoneration;
+    }
+
+    public Integer getCarte_rose() {
+        return carte_rose;
+    }
+
+    public void setCarte_rose(Integer carte_rose) {
+        this.carte_rose = carte_rose;
+    }
+
+    public Integer getFichier_central() {
+        return fichier_central;
+    }
+
+    public void setFichier_central(Integer fichier_central) {
+        this.fichier_central = fichier_central;
+    }
+
+    public Integer getAccessoires() {
+        return accessoires;
+    }
+
+    public void setAccessoires(Integer accessoires) {
+        this.accessoires = accessoires;
+    }
     
     
+
 }

@@ -1,13 +1,11 @@
 package service_administration_api.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import jakarta.annotation.PostConstruct;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
@@ -23,6 +21,7 @@ import service_administration_api.DTO.pooltpv.SuspendCancelRequest;
 import service_administration_api.DTO.pooltpv.ActionResponse;
 import service_administration_api.DTO.pooltpv.MotifActionDTO;
 import service_administration_api.DTO.pooltpv.CertificateInfoDTO;
+import service_administration_api.DTO.pooltpv.HistoriqueActionDTO;
 import service_administration_api.entite.pooltpv.CertificatePlayLoad;
 import service_administration_api.entite.pooltpv.ProductionPayload;
 import service_administration_api.entite.pooltpv.HistoriqueAction;
@@ -32,9 +31,16 @@ import service_administration_api.exception.*;
 import service_administration_api.mapper.*;
 import service_administration_api.repository.*;
 import service_administration_api.repository.poolTPV.*;
-import service_administration_api.entite.*;
 import service_administration_api.entite.pooltpv.Infos_AdministrateurAgencePayLoad;
 import org.springframework.context.annotation.Lazy;
+import java.net.URI;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Enumeration;
 
 @Service
 @Slf4j
@@ -44,6 +50,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     private final ProductionPayloadRepository productionRepository;
     private final CertificateRepository certificateRepository;
     private final ZenAttdigAsacRepository zenAttdigAsacRepository;
+    private final ZenAttdigAsacSearchRepository policeSearchRepository;
     private final AttestationRisqueRepository attestationRisqueRepository;
     private final NatureDocumentRepository natureDocumentRepository;
     private final Infos_AdministrateurAgencePayLoadRepository administrateurAgencePayLoadRepository;
@@ -52,7 +59,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     private final CategorieVehiculeRepository categorieVehiculeRepository;
     private final EnergieVehiculeRepository energieVehiculeRepository;
     private final GenreVehiculeRepository genreVehiculeRepository;
-    private final ProfessionAssureRepository  professionAssureRepository;
+    private final ProfessionAssureRepository professionAssureRepository;
     private final TypeAssureRepository typeAssureRepository;
     private final TypeVehiculeRepository typeVehiculeRepository;
     private final UsageVehiculeRepository usageVehiculeRepository;
@@ -60,6 +67,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     private final StockAttestationService stockService;
     private final MotifActionRepository motifActionRepository;
     private final HistoriqueActionRepository historiqueActionRepository;
+    
 
     @Value("${api.external.url.production}")
     private String externalApiUrl;
@@ -77,10 +85,9 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 
     // Volatile pour la visibilité en environnement multi-thread
     private volatile String token_final = null;
-
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    // Username pour lequel token_final a été obtenu — évite qu'un utilisateur
+    // réutilise le token (et donc l'office/point de vente) d'un autre utilisateur.
+    private volatile String tokenOwnerUsername = null;
 
     public CertificateService(RestTemplate restTemplate,
             ProductionPayloadRepository productionRepository,
@@ -88,6 +95,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
             ProductionMapper mapper,
             ObjectMapper objectMapper,
             ZenAttdigAsacRepository zenAttdigAsacRepository,
+            ZenAttdigAsacSearchRepository policeSearchRepository,
             AttestationRisqueRepository attestationRisqueRepository,
             NatureDocumentRepository natureDocumentRepository,
             Infos_AdministrateurAgencePayLoadRepository administrateurAgencePayLoadRepository,
@@ -108,6 +116,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
         this.mapper = mapper;
         this.objectMapper = objectMapper;
         this.zenAttdigAsacRepository = zenAttdigAsacRepository;
+        this.policeSearchRepository = policeSearchRepository;
         this.attestationRisqueRepository = attestationRisqueRepository;
         this.natureDocumentRepository = natureDocumentRepository;
         this.administrateurAgencePayLoadRepository = administrateurAgencePayLoadRepository;
@@ -134,32 +143,30 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 
         LoginCertificatRequest loginRequest = new LoginCertificatRequest(infos.getUsername());
 
-        String requestBody = objectMapper.writeValueAsString(loginRequest);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-App-Id", xAppId);
 
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(apiTokenUrl))
-                .header("Content-Type", "application/json;charset=UTF-8")
-                .header("X-App-Id", xAppId)
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                .build();
+        HttpEntity<LoginCertificatRequest> entity = new HttpEntity<>(loginRequest, headers);
 
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(
+                    apiTokenUrl, HttpMethod.POST, entity, String.class);
 
-        if (response.statusCode() != 200) {
-            log.error("Échec du login PoolTPV [{}] : {}", response.statusCode(), response.body());
+            log.info("Login ASAC réussi pour [{}]", infos.getUsername());
+            this.token_final = objectMapper.readTree(response.getBody()).get("token").asText();
+            this.tokenOwnerUsername = username;
+            return this.token_final;
+        } catch (HttpClientErrorException | HttpServerErrorException ex) {
+            log.error("Échec du login ASAC [{}] : {}", ex.getStatusCode().value(), ex.getResponseBodyAsString());
             throw new ExternalApiPayloadException(
-                    response.statusCode(),
+                    ex.getStatusCode().value(),
                     new ApiErrorPayloadResponse(
                             "Échec d'authentification auprès de l'API externe",
-                            java.util.Map.of("login", List.of(response.body()))
+                            java.util.Map.of("login", List.of(ex.getResponseBodyAsString()))
                     )
             );
         }
-
-        log.info("Login PoolTPV réussi pour [{}]", infos.getUsername());
-        this.token_final = objectMapper.readTree(response.body()).get("token").asText();
-        return this.token_final;
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -167,11 +174,11 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     // ════════════════════════════════════════════════════════════════
     /**
      * Retourne le token PoolTPV courant, en déclenchant un login si nécessaire.
-     * Utilisé par StockAuditService pour appeler /statistics/usage.
-     * Retourne null si le login échoue (ne lève pas d'exception).
+     * Utilisé par StockAuditService pour appeler /statistics/usage. Retourne
+     * null si le login échoue (ne lève pas d'exception).
      */
     public String ensureTokenAndGet(String username) {
-        if (token_final == null) {
+        if (token_final == null || !java.util.Objects.equals(username, tokenOwnerUsername)) {
             try {
                 JwtLoginCertificate(username);
             } catch (Exception e) {
@@ -203,6 +210,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 
         // ── ÉTAPE 2 : Sauvegarde en Oracle ───────────────────────────
         ProductionPayload productionEntity = mapper.apiResponseToEntity(apiResponse.data());
+        productionEntity.setAsacResponseJson(apiResponse.rawResponse());
         ProductionPayload savedProduction = productionRepository.save(productionEntity);
 
         // ── ÉTAPE 2b : Déduction automatique du stock ─────────────────
@@ -210,6 +218,14 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 
         // ── ÉTAPE 3 : Téléchargement des PDFs ────────────────────────
         savedProduction.getCertificates().forEach(cert -> {
+            if (cert.getChildDownloadLink() != null) {
+                try {
+                    cert.setChildDocumentBytes(downloadPdf(cert.getChildDownloadLink()));
+                    certificateRepository.save(cert);
+                } catch (Exception e) {
+                    log.warn("Document enfant non archivé pour [{}] : {}", cert.getChildReference(), e.getMessage());
+                }
+            }
             try {
                 byte[] pdfBytes = downloadPdf(cert.getDownloadLink());
                 cert.setPdfBytes(pdfBytes);
@@ -248,20 +264,469 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     // ════════════════════════════════════════════════════════════════
     @Transactional
     public byte[] getPdfBytes(String reference) {
-        CertificatePlayLoad cert = certificateRepository.findByReference(reference)
-                .orElseThrow(() -> new CertificateNotFoundException(reference));
-
-        if (cert.getPdfBytes() == null) {
-            byte[] pdfBytes = downloadPdf(cert.getDownloadLink());
-            cert.setPdfBytes(pdfBytes);
-            certificateRepository.save(cert);
-            return pdfBytes;
+        CertificatePlayLoad cert = certificateRepository.findByReference(reference).orElse(null);
+        boolean child = cert == null;
+        if (child) {
+            cert = certificateRepository.findByChildReference(reference)
+                    .orElseThrow(() -> new CertificateNotFoundException(reference));
         }
+        byte[] bytes = child ? cert.getChildDocumentBytes() : cert.getPdfBytes();
+        if (bytes == null || bytes.length == 0) {
+            bytes = downloadPdf(child ? cert.getChildDownloadLink() : cert.getDownloadLink());
+            if (child) cert.setChildDocumentBytes(bytes);
+            else cert.setPdfBytes(bytes);
+            certificateRepository.save(cert);
+        }
+        return bytes;
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] getProductionArchiveBytes(
+            String productionReference
+    ) {
+        if (productionReference == null
+                || productionReference.isBlank()) {
+            throw new IllegalArgumentException(
+                    "La référence de production est obligatoire"
+            );
+        }
+
+        ProductionPayload production = productionRepository
+                .findFirstByReference(productionReference.trim())
+                .orElseThrow(() -> new CertificateNotFoundException(
+                "Production introuvable : " + productionReference
+        ));
+
+        String downloadLink = production.getDownloadLink();
+
+        if (downloadLink == null || downloadLink.isBlank()) {
+            throw new IllegalStateException(
+                    "Aucun lien ZIP disponible pour la production : "
+                    + productionReference
+            );
+        }
+
+        return downloadProductionArchive(downloadLink);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] getProductionArchiveBytes(
+            ProductionPayload productionPayload
+    ) {
+        if (productionPayload == null
+               ) {
+            throw new IllegalArgumentException(
+                    "La référence de production est obligatoire"
+            );
+        }
+
+//        ProductionPayload production = productionRepository
+//                .findFirstByReference(productionReference.trim())
+//                .orElseThrow(() -> new CertificateNotFoundException(
+//                "Production introuvable : " + productionReference
+//        ));
+
+        String downloadLink = productionPayload.getDownloadLink();
+
+        if (downloadLink == null || downloadLink.isBlank()) {
+            throw new IllegalStateException(
+                    "Aucun lien ZIP disponible pour la production : "
+                    + productionPayload.getReference()
+            );
+        }
+
+        return downloadProductionArchive(downloadLink);
+    }
+
+//    private byte[] downloadProductionArchive(
+//            String downloadUrl
+//    ) {
+//        HttpHeaders headers = new HttpHeaders();
+//
+//        if (token_final != null && !token_final.isBlank()) {
+//            headers.setBearerAuth(token_final);
+//        }
+//
+//        headers.setAccept(List.of(
+//                MediaType.parseMediaType("application/zip"),
+//                MediaType.APPLICATION_OCTET_STREAM
+//        ));
+//
+//        ResponseEntity<byte[]> response = restTemplate.exchange(
+//                downloadUrl,
+//                HttpMethod.GET,
+//                new HttpEntity<>(headers),
+//                byte[].class
+//        );
+//
+//        byte[] archiveBytes = response.getBody();
+//
+//        if (archiveBytes == null || archiveBytes.length == 0) {
+//            throw new IllegalStateException(
+//                    "Archive ZIP vide reçue depuis : " + downloadUrl
+//            );
+//        }
+//
+//        /*
+//     * Une archive ZIP commence normalement par les octets PK.
+//         */
+//        boolean isZip
+//                = archiveBytes.length >= 4
+//                && archiveBytes[0] == 0x50
+//                && archiveBytes[1] == 0x4B;
+//
+//        if (!isZip) {
+//            throw new IllegalStateException(
+//                    "Le fichier reçu n'est pas une archive ZIP valide"
+//            );
+//        }
+//
+//        return archiveBytes;
+//    }
+//private byte[] downloadProductionArchive(String downloadUrl) {
+//
+//    try {
+//        System.out.println("========================================");
+//        System.out.println("URL ZIP RECUE : " + downloadUrl);
+//        System.out.println("========================================");
+//
+//        URI uri = URI.create(downloadUrl);
+//
+//        System.out.println("URI COMPLETE : " + uri);
+//        System.out.println("QUERY        : " + uri.getQuery());
+//
+//        HttpHeaders headers = new HttpHeaders();
+//
+//        if (token_final != null && !token_final.isBlank()) {
+//            headers.setBearerAuth(token_final);
+//        }
+//
+//        headers.setAccept(List.of(
+//                MediaType.parseMediaType("application/zip"),
+//                MediaType.APPLICATION_OCTET_STREAM
+//        ));
+//
+//        HttpEntity<Void> entity = new HttpEntity<>(headers);
+//
+//        ResponseEntity<byte[]> response =
+//                restTemplate.exchange(
+//                        uri,
+//                        HttpMethod.GET,
+//                        entity,
+//                        byte[].class
+//                );
+//
+//        byte[] archiveBytes = response.getBody();
+//
+//        if (archiveBytes == null || archiveBytes.length == 0) {
+//            throw new IllegalStateException(
+//                    "Archive ZIP vide reçue depuis : " + downloadUrl
+//            );
+//        }
+//
+//        // Vérification signature ZIP : PK
+//        boolean isZip =
+//                archiveBytes.length >= 4
+//                && archiveBytes[0] == 0x50
+//                && archiveBytes[1] == 0x4B;
+//
+//        if (!isZip) {
+//            throw new IllegalStateException(
+//                    "Le fichier reçu n'est pas une archive ZIP valide"
+//            );
+//        }
+//
+//        System.out.println(
+//                "ZIP téléchargé avec succès : "
+//                + archiveBytes.length
+//                + " octets"
+//        );
+//
+//        return archiveBytes;
+//
+//    } catch (Exception e) {
+//
+//        e.printStackTrace();
+//
+//        throw new IllegalStateException(
+//                "Erreur téléchargement ZIP : " + downloadUrl,
+//                e
+//        );
+//    }
+//}
+//   
+private byte[] downloadProductionArchive(String downloadUrl) {
+
+    try {
+        URI uri = URI.create(downloadUrl.trim());
+
+        System.out.println("========================================");
+        System.out.println("URL ZIP EXACTE : " + uri);
+        System.out.println("RAW QUERY      : " + uri.getRawQuery());
+        System.out.println("========================================");
+
+        java.net.http.HttpClient client =
+                java.net.http.HttpClient.newBuilder()
+                        .followRedirects(
+                                java.net.http.HttpClient.Redirect.NORMAL
+                        )
+                        .build();
+
+        java.net.http.HttpRequest request =
+                java.net.http.HttpRequest.newBuilder()
+                        .uri(uri)
+                        .GET()
+                        .header("Accept", "*/*")
+                        .build();
+
+        java.net.http.HttpResponse<byte[]> response =
+                client.send(
+                        request,
+                        java.net.http.HttpResponse.BodyHandlers.ofByteArray()
+                );
+
+        System.out.println(
+                "STATUS HTTP : " + response.statusCode()
+        );
+
+        System.out.println(
+                "CONTENT-TYPE : "
+                + response.headers()
+                        .firstValue("Content-Type")
+                        .orElse("inconnu")
+        );
+
+        byte[] archiveBytes = response.body();
+
+        if (response.statusCode() < 200
+                || response.statusCode() >= 300) {
+
+            String body = archiveBytes != null
+                    ? new String(
+                            archiveBytes,
+                            java.nio.charset.StandardCharsets.UTF_8
+                    )
+                    : "";
+
+            System.err.println(
+                    "ERREUR SERVEUR : " + body
+            );
+
+            throw new IllegalStateException(
+                    "Erreur HTTP "
+                            + response.statusCode()
+                            + " lors du téléchargement du ZIP"
+            );
+        }
+
+        if (archiveBytes == null || archiveBytes.length == 0) {
+            throw new IllegalStateException(
+                    "Le ZIP téléchargé est vide"
+            );
+        }
+
+        // Une archive ZIP commence normalement par PK
+        boolean isZip =
+                archiveBytes.length >= 2
+                && archiveBytes[0] == 0x50
+                && archiveBytes[1] == 0x4B;
+
+        if (!isZip) {
+            throw new IllegalStateException(
+                    "Le fichier reçu n'est pas une archive ZIP"
+            );
+        }
+
+        System.out.println(
+                "ZIP téléchargé avec succès : "
+                        + archiveBytes.length
+                        + " octets"
+        );
+
+        return archiveBytes;
+
+    } catch (Exception e) {
+
+        throw new IllegalStateException(
+                "Impossible de télécharger le ZIP depuis : "
+                        + downloadUrl,
+                e
+        );
+    }
+}
+
+private byte[] extractPdfFromZip(
+        byte[] zipBytes,
+        String certificateReference
+) {
+
+    Path tempZip = null;
+
+    try {
+
+        // Création d'un ZIP temporaire
+        tempZip = Files.createTempFile(
+                "production-asac-",
+                ".zip"
+        );
+
+        Files.write(tempZip, zipBytes);
+
+        // Lecture avec ZipFile
+        try (
+            org.apache.commons.compress.archivers.zip.ZipFile zipFile =
+                    org.apache.commons.compress.archivers.zip.ZipFile
+                            .builder()
+                            .setPath(tempZip)
+                            .get()
+        ) {
+
+            Enumeration<
+                    org.apache.commons.compress.archivers.zip.ZipArchiveEntry
+                    > entries = zipFile.getEntries();
+
+            while (entries.hasMoreElements()) {
+
+                org.apache.commons.compress.archivers.zip.ZipArchiveEntry entry =
+                        entries.nextElement();
+
+                if (entry.isDirectory()) {
+                    continue;
+                }
+
+                String fileName = entry.getName();
+
+                System.out.println(
+                        ">>> FICHIER ZIP : " + fileName
+                );
+
+                String lowerName =
+                        fileName.toLowerCase();
+
+                // Recherche du certificat demandé
+                if (fileName.contains(certificateReference)
+                        && (
+                        lowerName.endsWith(".jpeg")
+                                || lowerName.endsWith(".jpg")
+                )) {
+
+                    System.out.println(
+                            ">>> CERTIFICAT TROUVE : "
+                                    + fileName
+                    );
+
+                    try (
+                        InputStream inputStream =
+                                zipFile.getInputStream(entry)
+                    ) {
+
+                        byte[] imageBytes =
+                                inputStream.readAllBytes();
+
+                        System.out.println(
+                                ">>> IMAGE EXTRAITE : "
+                                        + imageBytes.length
+                                        + " octets"
+                        );
+
+                        // Votre méthode existante JPEG -> PDF
+                        byte[] pdfBytes =
+                                convertImageToPdf(imageBytes);
+
+                        System.out.println(
+                                ">>> PDF GENERE : "
+                                        + pdfBytes.length
+                                        + " octets"
+                        );
+
+                        return pdfBytes;
+                    }
+                }
+            }
+        }
+
+        throw new IllegalStateException(
+                "Aucune image trouvée pour : "
+                        + certificateReference
+        );
+
+    } catch (IOException e) {
+
+        throw new IllegalStateException(
+                "Impossible d'extraire le certificat : "
+                        + certificateReference,
+                e
+        );
+
+    } finally {
+
+        if (tempZip != null) {
+            try {
+                Files.deleteIfExists(tempZip);
+            } catch (IOException e) {
+                System.err.println(
+                        "Impossible de supprimer : "
+                                + tempZip
+                );
+            }
+        }
+    }
+}
+@Transactional
+public byte[] getPdfBytesZip(String reference) {
+
+    CertificatePlayLoad cert = certificateRepository
+            .findByReference(reference)
+            .orElseThrow(() ->
+                    new CertificateNotFoundException(reference)
+            );
+
+    // Si le PDF a déjà été extrait et enregistré,
+    // inutile de retélécharger le ZIP.
+    if (cert.getPdfBytes() != null
+            && cert.getPdfBytes().length > 0) {
+
         return cert.getPdfBytes();
     }
 
-    
-      @Transactional
+    if (cert.getProduction() == null) {
+        throw new IllegalStateException(
+                "Aucune production associée à l'attestation : "
+                        + reference
+        );
+    }
+
+    // 1. Téléchargement du ZIP
+    byte[] zipBytes =
+            getProductionArchiveBytes(cert.getProduction());
+
+    // 2. Extraction du PDF correspondant
+    byte[] pdfBytes =
+            extractPdfFromZip(zipBytes, reference);
+
+    // 3. Sauvegarde pour les prochains appels
+    cert.setPdfBytes(pdfBytes);
+    certificateRepository.save(cert);
+
+    // 4. IMPORTANT : retourner le PDF et NON le ZIP
+    return pdfBytes;
+}
+private byte[] getPdfFromProduction(
+        ProductionPayload production,
+        String certificateReference
+) {
+
+    // Votre méthode existante retourne toujours le ZIP
+    byte[] zipBytes = getProductionArchiveBytes(production);
+
+    // Nouvelle méthode : cherche le PDF dans le ZIP
+    return extractPdfFromZip(
+            zipBytes,
+            certificateReference
+    );
+}
+
+@Transactional
     public byte[] getPdfBytes(Long id) {
         CertificatePlayLoad cert = certificateRepository.findById(id)
                 .orElseThrow(() -> new CertificateNotFoundException(id));
@@ -285,8 +750,8 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
      */
     private ProductionPayloadResponse callExternalApi(InsuranceCertificateRequest request, String username) {
 
-        // ── Authentification initiale si pas de token ─────────────────
-        if (token_final == null) {
+        // ── Authentification initiale si pas de token, ou token d'un autre utilisateur ──
+        if (token_final == null || !java.util.Objects.equals(username, tokenOwnerUsername)) {
             try {
                 this.JwtLoginCertificate(username);
             } catch (ExternalApiPayloadException e) {
@@ -411,118 +876,285 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 //        log.info("Réponse API externe reçue avec succès pour [{}]", email);
 //        return response.getBody();
 //    }
-    
-   private ProductionPayloadResponse doPost(InsuranceCertificateRequest request,
-        String email,
-        boolean isRetry) {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set("Content-Type", "application/json;charset=UTF-8");
-    headers.set("Authorization", "Bearer " + token_final);
+    private ProductionPayloadResponse doPost(InsuranceCertificateRequest request,
+            String email,
+            boolean isRetry) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Content-Type", "application/json;charset=UTF-8");
+        headers.set("Authorization", "Bearer " + token_final);
 
-    List<ProductionPayloadRequest> productions = request.productions().stream()
-            .map(ZenAttdigAsacMapper::toProductionPayloadRequestFinal)
-            .toList();
+        List<ProductionPayloadRequest> productions = request.productions().stream()
+                .map(ZenAttdigAsacMapper::toProductionPayloadRequestFinal)
+                .toList();
 
-    InsuranceCertificateRequest request_new = new InsuranceCertificateRequest(
-            request.office_code(),
-            "117",
-            "cima",
-            productions
-    );
-
-    System.out.println("new requette :" + request_new);
-
-    HttpEntity<InsuranceCertificateRequest> httpEntity = new HttpEntity<>(request_new, headers);
-
-    log.debug("[{}] POST {} | payload : {}", isRetry ? "RETRY" : "ESSAI", externalApiUrl, request_new);
-
-    // ── ÉTAPE 1 : Récupérer la réponse brute en String ──────────
-    ResponseEntity<String> rawResponse = restTemplate.exchange(
-            externalApiUrl,
-            HttpMethod.POST,
-            httpEntity,
-            String.class   // ← String pour voir le JSON brut
-    );
-
-    // ── ÉTAPE 2 : Logger le JSON brut ───────────────────────────
-    log.info("=======================================================");
-    log.info("RÉPONSE BRUTE API EXTERNE");
-    log.info("Status : {}", rawResponse.getStatusCode());
-    log.info("Body   : {}", rawResponse.getBody());
-    log.info("=======================================================");
-
-    // ── ÉTAPE 2b : Détecter redirect HTML (token expiré côté ASAC) ──
-    // L'API ASAC retourne 302 → HTML au lieu de 401 quand le token expire.
-    // RestTemplate ne suit pas les redirects POST → on reçoit le HTML ici.
-    String rawBody = rawResponse.getBody();
-    if (rawBody == null || rawBody.trim().startsWith("<")) {
-        log.warn("Réponse HTML détectée (token ASAC expiré, redirect {}). Forçage re-authentification.",
-                rawResponse.getStatusCode());
-        this.token_final = null;
-        throw new HttpClientErrorException(
-                org.springframework.http.HttpStatus.UNAUTHORIZED,
-                "Token ASAC expiré — réponse HTML reçue au lieu de JSON"
+        InsuranceCertificateRequest request_new = new InsuranceCertificateRequest(
+                request.office_code(),
+                "117",
+                "cima",
+                productions
         );
-    }
 
-    // ── ÉTAPE 3 : Désérialiser manuellement ─────────────────────
-    try {
-        ProductionPayloadResponse parsed = objectMapper.readValue(rawBody, ProductionPayloadResponse.class);
+        System.out.println("new requette :" + request_new);
 
-        if (parsed == null || parsed.data() == null) {
-            log.error("Réponse 2xx reçue mais body vide de l'API externe");
-            throw new ExternalApiPayloadException(
-                    502,
-                    new ApiErrorPayloadResponse(
-                            "L'API externe a retourné une réponse vide",
-                            java.util.Map.of("response", List.of("body null"))
-                    )
+        HttpEntity<InsuranceCertificateRequest> httpEntity = new HttpEntity<>(request_new, headers);
+
+        log.debug("[{}] POST {} | payload : {}", isRetry ? "RETRY" : "ESSAI", externalApiUrl, request_new);
+
+        // ── ÉTAPE 1 : Récupérer la réponse brute en String ──────────
+        ResponseEntity<String> rawResponse = restTemplate.exchange(
+                externalApiUrl,
+                HttpMethod.POST,
+                httpEntity,
+                String.class // ← String pour voir le JSON brut
+        );
+
+        // ── ÉTAPE 2 : Logger le JSON brut ───────────────────────────
+        log.info("=======================================================");
+        log.info("RÉPONSE BRUTE API EXTERNE");
+        log.info("Status : {}", rawResponse.getStatusCode());
+        log.info("Body   : {}", rawResponse.getBody());
+        log.info("=======================================================");
+
+        // ── ÉTAPE 2b : Détecter redirect HTML (token expiré côté ASAC) ──
+        // L'API ASAC retourne 302 → HTML au lieu de 401 quand le token expire.
+        // RestTemplate ne suit pas les redirects POST → on reçoit le HTML ici.
+        String rawBody = rawResponse.getBody();
+        if (rawBody == null || rawBody.trim().startsWith("<")) {
+            log.warn("Réponse HTML détectée (token ASAC expiré, redirect {}). Forçage re-authentification.",
+                    rawResponse.getStatusCode());
+            this.token_final = null;
+            this.tokenOwnerUsername = null;
+            throw new HttpClientErrorException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED,
+                    "Token ASAC expiré — réponse HTML reçue au lieu de JSON"
             );
         }
 
-        log.info("Désérialisation réussie pour [{}]", email);
-        return parsed;
+        // ── ÉTAPE 3 : Désérialiser manuellement ─────────────────────
+        try {
+            ProductionPayloadResponse parsed = objectMapper.readValue(rawBody, ProductionPayloadResponse.class);
 
-    } catch (ExternalApiPayloadException e) {
-        throw e;  // déjà formatée, on laisse remonter
-    } catch (Exception e) {
-        log.error("Erreur désérialisation réponse API externe : {}", e.getMessage());
-        log.error("JSON brut reçu : {}", rawBody);
-        throw new ExternalApiPayloadException(
-                502,
-                new ApiErrorPayloadResponse(
-                        "Impossible de parser la réponse de l'API externe",
-                        java.util.Map.of("parse", List.of(e.getMessage()))
-                )
+            if (parsed == null || parsed.data() == null) {
+                log.error("Réponse 2xx reçue mais body vide de l'API externe");
+                throw new ExternalApiPayloadException(
+                        502,
+                        new ApiErrorPayloadResponse(
+                                "L'API externe a retourné une réponse vide",
+                                java.util.Map.of("response", List.of("body null"))
+                        )
+                );
+            }
+
+            log.info("Désérialisation réussie pour [{}]", email);
+            return new ProductionPayloadResponse(parsed.status(), parsed.message(), parsed.data(), rawBody);
+
+        } catch (ExternalApiPayloadException e) {
+            throw e;  // déjà formatée, on laisse remonter
+        } catch (Exception e) {
+            log.error("Erreur désérialisation réponse API externe : {}", e.getMessage());
+            log.error("JSON brut reçu : {}", rawBody);
+            throw new ExternalApiPayloadException(
+                    502,
+                    new ApiErrorPayloadResponse(
+                            "Impossible de parser la réponse de l'API externe",
+                            java.util.Map.of("parse", List.of(e.getMessage()))
+                    )
+            );
+        }
+    }
+
+    
+    private byte[] convertImageToPdf(byte[] imageBytes) {
+
+    try (
+            org.apache.pdfbox.pdmodel.PDDocument document =
+                    new org.apache.pdfbox.pdmodel.PDDocument();
+
+            ByteArrayOutputStream output =
+                    new ByteArrayOutputStream()
+    ) {
+
+        org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject image =
+                org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory
+                        .createFromStream(
+                                document,
+                                new ByteArrayInputStream(imageBytes)
+                        );
+
+        float width = image.getWidth();
+        float height = image.getHeight();
+
+        org.apache.pdfbox.pdmodel.common.PDRectangle pageSize =
+                new org.apache.pdfbox.pdmodel.common.PDRectangle(
+                        width,
+                        height
+                );
+
+        org.apache.pdfbox.pdmodel.PDPage page =
+                new org.apache.pdfbox.pdmodel.PDPage(pageSize);
+
+        document.addPage(page);
+
+        try (
+                org.apache.pdfbox.pdmodel.PDPageContentStream contentStream =
+                        new org.apache.pdfbox.pdmodel.PDPageContentStream(
+                                document,
+                                page
+                        )
+        ) {
+
+            contentStream.drawImage(
+                    image,
+                    0,
+                    0,
+                    width,
+                    height
+            );
+        }
+
+        document.save(output);
+
+        byte[] pdfBytes = output.toByteArray();
+
+        System.out.println(
+                ">>> PDF GENERE : "
+                        + pdfBytes.length
+                        + " octets"
+        );
+
+        return pdfBytes;
+
+    } catch (IOException e) {
+
+        throw new IllegalStateException(
+                "Impossible de convertir l'image en PDF",
+                e
         );
     }
 }
-
+    
+//    private byte[] convertImageToPdf(byte[] imageBytes) {
+//
+//    try (
+//            org.apache.pdfbox.pdmodel.PDDocument document =
+//                    new org.apache.pdfbox.pdmodel.PDDocument();
+//
+//            ByteArrayOutputStream output =
+//                    new ByteArrayOutputStream()
+//    ) {
+//
+//        org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject image =
+//                org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory
+//                        .createFromStream(
+//                                document,
+//                                new ByteArrayInputStream(imageBytes)
+//                        );
+//
+//        float width = image.getWidth();
+//        float height = image.getHeight();
+//
+//        org.apache.pdfbox.pdmodel.common.PDRectangle pageSize =
+//                new org.apache.pdfbox.pdmodel.common.PDRectangle(
+//                        width,
+//                        height
+//                );
+//
+//        org.apache.pdfbox.pdmodel.PDPage page =
+//                new org.apache.pdfbox.pdmodel.PDPage(pageSize);
+//
+//        document.addPage(page);
+//
+//        try (
+//                org.apache.pdfbox.pdmodel.PDPageContentStream contentStream =
+//                        new org.apache.pdfbox.pdmodel.PDPageContentStream(
+//                                document,
+//                                page
+//                        )
+//        ) {
+//
+//            contentStream.drawImage(
+//                    image,
+//                    0,
+//                    0,
+//                    width,
+//                    height
+//            );
+//        }
+//
+//        document.save(output);
+//
+//        byte[] pdfBytes = output.toByteArray();
+//
+//        System.out.println(
+//                ">>> PDF GENERE : "
+//                        + pdfBytes.length
+//                        + " octets"
+//        );
+//
+//        return pdfBytes;
+//
+//    } catch (IOException e) {
+//
+//        throw new IllegalStateException(
+//                "Impossible de convertir l'image en PDF",
+//                e
+//        );
+//    }
+//}
+//    
     /**
      * Télécharge un PDF depuis l'URL distante.
      */
     private byte[] downloadPdf(String downloadUrl) {
+        if (downloadUrl == null || downloadUrl.isBlank()) {
+            throw new ExternalApiPayloadException(502, new ApiErrorPayloadResponse(
+                    "Aucun lien de document disponible auprès d'ASAC.", java.util.Map.of()));
+        }
+        URI documentUri = URI.create(downloadUrl.trim());
+        String query = documentUri.getRawQuery();
+        boolean signedLink = query != null
+                && java.util.regex.Pattern.compile("(^|&)signature=").matcher(query).find();
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token_final);
-        headers.setAccept(List.of(MediaType.APPLICATION_PDF));
+        // Comme l'aperçu : la signature autorise le document. Le jeton partagé
+        // peut appartenir à un autre bureau et ne doit pas modifier ce contexte.
+        if (!signedLink && token_final != null && !token_final.isBlank()) {
+            headers.setBearerAuth(token_final);
+        }
+        headers.setAccept(List.of(MediaType.APPLICATION_PDF, MediaType.IMAGE_JPEG, MediaType.IMAGE_PNG));
 
-        ResponseEntity<byte[]> response = restTemplate.exchange(
-                downloadUrl,
-                HttpMethod.GET,
-                new HttpEntity<>(headers),
-                byte[].class
-        );
+        ResponseEntity<byte[]> response;
+        try {
+            // Le lien signé est déjà encodé par ASAC : ne pas le réencoder.
+            response = restTemplate.exchange(
+                    documentUri,
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers),
+                    byte[].class
+            );
+        } catch (org.springframework.web.client.RestClientResponseException ex) {
+            // Une erreur ASAC ne signifie pas que la session locale est expirée.
+            throw new ExternalApiPayloadException(502, new ApiErrorPayloadResponse(
+                    "Le document est indisponible auprès d'ASAC (HTTP "
+                            + ex.getStatusCode().value() + "). Veuillez réessayer.",
+                    java.util.Map.of()));
+        }
 
         if (response.getBody() == null) {
             throw new RuntimeException("PDF vide reçu depuis : " + downloadUrl);
         }
 
-        return response.getBody();
+        byte[] bytes = response.getBody();
+        boolean pdf = bytes.length >= 5 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F' && bytes[4] == '-';
+        boolean jpeg = bytes.length >= 3 && (bytes[0] & 255) == 255 && (bytes[1] & 255) == 216 && (bytes[2] & 255) == 255;
+        boolean png = bytes.length >= 8 && (bytes[0] & 255) == 137 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+        if (!pdf && !jpeg && !png) throw new IllegalStateException("Le lien individuel n'a pas retourné un document PDF, JPEG ou PNG.");
+        return bytes;
     }
 
     /**
      * Parse le corps JSON d'une erreur de l'API externe (RFC 7807 + ASAC).
-     * Extrait le tableau errors[] pour afficher tous les messages de validation.
+     * Extrait le tableau errors[] pour afficher tous les messages de
+     * validation.
      */
     private ApiErrorPayloadResponse parseErrorBody(String responseBody) {
         if (responseBody == null || responseBody.isBlank()) {
@@ -582,7 +1214,9 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     // TRADUCTION DES MESSAGES ASAC EN FRANÇAIS
     // ════════════════════════════════════════════════════════════════
     private String translateAsacMessage(String msg) {
-        if (msg == null) return "Erreur inconnue";
+        if (msg == null) {
+            return "Erreur inconnue";
+        }
         String lower = msg.toLowerCase();
         if (lower.contains("unauthorized") || lower.contains("not authorized") || lower.contains("forbidden")) {
             return "Action non autorisée — votre compte ne dispose pas des droits nécessaires pour effectuer cette opération sur ce certificat.";
@@ -627,23 +1261,30 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
                     infos.setClientName("bds nyoue");
                     infos.setUsername(username);
                     infos.setLogin("AdminBio2");
-                 
+
                     return List.of(administrateurAgencePayLoadRepository.save(infos));
                 });
     }
 
-    @Transactional(readOnly = true)
-    public InsuranceCertificateRequest checkPolice(String policeNumber,String username) {
-//        String[] parts = policeNumber.split("-");
-//        int codeinte = Integer.parseInt(parts[0]);
-//        long numeroPolice = Long.parseLong(parts[1]);
-//        short avenant = (parts.length == 3) ? Short.parseShort(parts[2]) : 0;
-//
-//        log.debug("checkPolice → codeAgence={} | police={} | avenant={}", codeinte, numeroPolice, avenant);
-//
-//        List<ZenAttdigAsac> all = zenAttdigAsacRepository.findByNumeroPoliceNative(policeNumber);
- // ✅ Décomposer le numéro de police
-    String[] parts = policeNumber.split("-");
+    static String normalizePoliceNumber(String input) {
+        if (input == null || input.isBlank() || input.length() > 100) {
+            throw new IllegalArgumentException("Numéro de police obligatoire (100 caractères maximum).");
+        }
+        String value = input.trim().replaceAll("\\s*-\\s*", "-");
+        if (!value.matches("[0-9]+-[0-9]+(?:-[0-9]+)?")) {
+            throw new IllegalArgumentException("Format attendu : intermédiaire-police ou intermédiaire-police-avenant.");
+        }
+        return value;
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public InsuranceCertificateRequest checkPolice(String policeNumber, String username) {
+//        String normalizedPolice = normalizePoliceNumber(policeNumber);
+//        if (username == null || username.isBlank()) {
+//            throw new IllegalArgumentException("Le compte ASAC est obligatoire.");
+//        }
+//        List<ZenAttdigAsac> all = zenAttdigAsacRepository.findByPoliceDecompose(normalizedPolice);
+ String[] parts = normalizePoliceNumber(policeNumber).split("-");
     if (parts.length < 2) {
         throw new IllegalArgumentException("Format police invalide: " + policeNumber);
     }
@@ -682,53 +1323,56 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     // ════════════════════════════════════════════════════════════════
     // DÉDUCTION STOCK — appelé automatiquement après chaque production
     // ════════════════════════════════════════════════════════════════
-
     /**
      * Déduit du stock le nombre d'attestations produites.
      *
-     * Stratégie :
-     *  1. Cherche un stock spécifique (certTypeCode + certVariantCode) pour ce bureau.
-     *  2. Si absent, remonte au stock global (certTypeCode IS NULL).
-     *  3. Si stock insuffisant : log un avertissement — la production est déjà confirmée
-     *     côté API externe, on ne bloque pas mais le statut passe à RUPTURE.
+     * Stratégie : 1. Cherche un stock spécifique (certTypeCode +
+     * certVariantCode) pour ce bureau. 2. Si absent, remonte au stock global
+     * (certTypeCode IS NULL). 3. Si stock insuffisant : log un avertissement —
+     * la production est déjà confirmée côté API externe, on ne bloque pas mais
+     * le statut passe à RUPTURE.
      */
     private void deduireStockProduction(ProductionPayload production, String username) {
-        if (production == null || production.getOfficeCode() == null) return;
+        if (production == null || production.getOfficeCode() == null) {
+            return;
+        }
 
         int quantite = production.getQuantity() != null ? production.getQuantity() : 0;
-        if (quantite <= 0) return;
+        if (quantite <= 0) {
+            return;
+        }
 
         // Déterminer type/variante depuis le premier certificat (homogènes dans une prod)
-        String certTypeCode    = null;
+        String certTypeCode = null;
         String certVariantCode = null;
         if (production.getCertificates() != null && !production.getCertificates().isEmpty()) {
             CertificatePlayLoad premier = production.getCertificates().get(0);
-            certTypeCode    = premier.getCertTypeCode();
+            certTypeCode = premier.getCertTypeCode();
             certVariantCode = premier.getCertVariantCode();
         }
 
         try {
             stockService.deduireStock(
-                production.getOfficeCode(),
-                certTypeCode,
-                certVariantCode,
-                quantite,
-                production.getReference(),
-                username
+                    production.getOfficeCode(),
+                    certTypeCode,
+                    certVariantCode,
+                    quantite,
+                    production.getReference(),
+                    username
             );
             log.info("Stock déduit : bureau={} | type={} | quantité={} | réf={}",
-                production.getOfficeCode(), certTypeCode, quantite, production.getReference());
+                    production.getOfficeCode(), certTypeCode, quantite, production.getReference());
 
         } catch (StockInsuffisantException e) {
             // La production est déjà créée côté API — on logue sans bloquer
             log.warn("STOCK INSUFFISANT : bureau={} | type={} | demandé={} | disponible={} | réf={}",
-                e.getOfficeCode(), e.getCertTypeCode(), e.getDemande(), e.getDisponible(),
-                production.getReference());
+                    e.getOfficeCode(), e.getCertTypeCode(), e.getDemande(), e.getDisponible(),
+                    production.getReference());
 
         } catch (Exception e) {
             // Pas de stock configuré pour ce bureau — log info, pas d'erreur bloquante
             log.info("Aucun stock configuré pour bureau={} | type={} — production enregistrée sans déduction.",
-                production.getOfficeCode(), certTypeCode);
+                    production.getOfficeCode(), certTypeCode);
         }
     }
 
@@ -764,11 +1408,11 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
         return certificateRepository.findByPoliceNumberIgnoreCase(policeNumber.trim())
                 .stream()
                 .map(cert -> new CertificateInfoDTO(
-                        cert.getReference(), cert.getPoliceNumber(), cert.getLicencePlate(),
-                        cert.getChassisNumber(), cert.getInsuredName(), cert.getInsuredPhone(),
-                        cert.getCertTypeName(), cert.getCertVariantName(),
-                        cert.getStartsAt(), cert.getEndsAt(),
-                        cert.getStateName(), cert.getStateLabel(), cert.getOfficeCode()))
+                cert.getReference(), cert.getPoliceNumber(), cert.getLicencePlate(),
+                cert.getChassisNumber(), cert.getInsuredName(), cert.getInsuredPhone(),
+                cert.getCertTypeName(), cert.getCertVariantName(),
+                cert.getStartsAt(), cert.getEndsAt(),
+                cert.getStateName(), cert.getStateLabel(), cert.getOfficeCode()))
                 .toList();
     }
 
@@ -783,24 +1427,26 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
                 if (plate != null && !plate.isBlank()) {
                     // Flotte : police + immatriculation
                     yield certificateRepository
-                            .findFirstByPoliceNumberAndLicencePlate(value.trim(), plate.trim())
-                            .orElseThrow(() -> new CertificateNotFoundException(
-                                    "Police " + value + " / Plaque " + plate));
+                    .findFirstByPoliceNumberAndLicencePlate(value.trim(), plate.trim())
+                    .orElseThrow(() -> new CertificateNotFoundException(
+                    "Police " + value + " / Plaque " + plate));
                 } else {
                     // Mono : premier certificat de cette police
                     yield certificateRepository
-                            .findFirstByPoliceNumberOrderByIdDesc(value.trim())
-                            .orElseThrow(() -> new CertificateNotFoundException("Police " + value));
+                    .findFirstByPoliceNumberOrderByIdDesc(value.trim())
+                    .orElseThrow(() -> new CertificateNotFoundException("Police " + value));
                 }
             }
 
-            case "PLATE" -> certificateRepository
-                    .findFirstByLicencePlateOrderByIdDesc(value.trim())
-                    .orElseThrow(() -> new CertificateNotFoundException("Plaque " + value));
+            case "PLATE" ->
+                certificateRepository
+                .findFirstByLicencePlateOrderByIdDesc(value.trim())
+                .orElseThrow(() -> new CertificateNotFoundException("Plaque " + value));
 
-            default -> certificateRepository
-                    .findByReference(value.trim())
-                    .orElseThrow(() -> new CertificateNotFoundException(value));
+            default ->
+                certificateRepository
+                .findByReference(value.trim())
+                .orElseThrow(() -> new CertificateNotFoundException(value));
         };
 
         return new CertificateInfoDTO(
@@ -848,28 +1494,31 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     }
 
     /**
-     * Exécute un POST suspend ou cancel sur l'API ppeatt-api.asac.cm,
-     * avec renouvellement automatique du token en cas de 401.
+     * Exécute un POST suspend ou cancel sur l'API ppeatt-api.asac.cm, avec
+     * renouvellement automatique du token en cas de 401.
      */
     private ActionResponse executeAction(String typeAction, String urlTemplate,
-                                          String reference, SuspendCancelRequest req, String username) {
+            String reference, SuspendCancelRequest req, String username) {
 
         Infos_AdministrateurAgencePayLoad agent = administrateurAgencePayLoadRepository
                 .findByUsername(username)
                 .orElseThrow(() -> new ExternalApiPayloadException(404,
-                        new ApiErrorPayloadResponse("Utilisateur introuvable",
-                                java.util.Map.of("username", List.of(username)))));
+                new ApiErrorPayloadResponse("Utilisateur introuvable",
+                        java.util.Map.of("username", List.of(username)))));
 
         MotifAction motif = motifActionRepository.findById(req.motifCode())
                 .orElseThrow(() -> new ExternalApiPayloadException(400,
-                        new ApiErrorPayloadResponse("Code motif invalide",
-                                java.util.Map.of("motifCode", List.of(req.motifCode())))));
+                new ApiErrorPayloadResponse("Code motif invalide",
+                        java.util.Map.of("motifCode", List.of(req.motifCode())))));
 
-        if (token_final == null) {
-            try { JwtLoginCertificate(username); }
-            catch (Exception e) { throw new ExternalApiPayloadException(503,
-                    new ApiErrorPayloadResponse("Impossible de s'authentifier",
-                            java.util.Map.of("auth", List.of(e.getMessage())))); }
+        if (token_final == null || !java.util.Objects.equals(username, tokenOwnerUsername)) {
+            try {
+                JwtLoginCertificate(username);
+            } catch (Exception e) {
+                throw new ExternalApiPayloadException(503,
+                        new ApiErrorPayloadResponse("Impossible de s'authentifier",
+                                java.util.Map.of("auth", List.of(e.getMessage()))));
+            }
         }
 
         String url = urlTemplate.replace("{ref}", reference);
@@ -881,10 +1530,13 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
             apiReponse = "OK";
         } catch (HttpClientErrorException ex) {
             if (ex.getStatusCode().value() == 401) {
-                try { JwtLoginCertificate(username); }
-                catch (Exception e) { throw new ExternalApiPayloadException(401,
-                        new ApiErrorPayloadResponse("Session expirée",
-                                java.util.Map.of("auth", List.of(e.getMessage())))); }
+                try {
+                    JwtLoginCertificate(username);
+                } catch (Exception e) {
+                    throw new ExternalApiPayloadException(401,
+                            new ApiErrorPayloadResponse("Session expirée",
+                                    java.util.Map.of("auth", List.of(e.getMessage()))));
+                }
                 try {
                     httpStatus = callActionApi(url, req.motifCode(), true);
                     apiReponse = "OK";
@@ -903,6 +1555,7 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
         }
 
         saveHistorique(typeAction, reference, motif, agent, apiReponse);
+        updateCertificateState(reference, typeAction);
 
         return new ActionResponse(
                 httpStatus == 200 ? 200 : httpStatus,
@@ -912,6 +1565,84 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
                 motif.getCode(),
                 motif.getLibelle()
         );
+    }
+
+    private void updateCertificateState(String reference, String typeAction) {
+        certificateRepository.findByReference(reference).ifPresent(cert -> {
+            switch (typeAction) {
+                case "SUSPENSION" -> {
+                    cert.setStateName("suspended");
+                    cert.setStateLabel("Suspendu");
+                }
+                case "ANNULATION" -> {
+                    cert.setStateName("cancelled");
+                    cert.setStateLabel("Annulé");
+                }
+                case "RESILIATION" -> {
+                    cert.setStateName("terminated");
+                    cert.setStateLabel("Résilié");
+                }
+                default -> {
+                }
+            }
+            certificateRepository.save(cert);
+        });
+    }
+
+    @PostConstruct
+    @Transactional
+    public void syncCertificateStatesFromHistorique() {
+        try {
+            List<HistoriqueAction> all = historiqueActionRepository.findAll();
+            // Garder seulement la dernière action par certificat
+            Map<String, HistoriqueAction> latestByRef = all.stream()
+                    .collect(Collectors.toMap(
+                            HistoriqueAction::getCertificateReference,
+                            h -> h,
+                            (a, b) -> a.getDateAction().isAfter(b.getDateAction()) ? a : b
+                    ));
+
+            int updated = 0;
+            for (HistoriqueAction h : latestByRef.values()) {
+                String stateName = switch (h.getTypeAction()) {
+                    case "SUSPENSION" ->
+                        "suspended";
+                    case "ANNULATION" ->
+                        "cancelled";
+                    case "RESILIATION" ->
+                        "terminated";
+                    default ->
+                        null;
+                };
+                if (stateName == null) {
+                    continue;
+                }
+
+                String stateLabel = switch (stateName) {
+                    case "suspended" ->
+                        "Suspendu";
+                    case "cancelled" ->
+                        "Annulé";
+                    case "terminated" ->
+                        "Résilié";
+                    default ->
+                        stateName;
+                };
+
+                Optional<CertificatePlayLoad> optCert
+                        = certificateRepository.findByReference(h.getCertificateReference());
+                if (optCert.isPresent()) {
+                    CertificatePlayLoad cert = optCert.get();
+                    cert.setStateName(stateName);
+                    cert.setStateLabel(stateLabel);
+                    certificateRepository.save(cert);
+                    updated++;
+                }
+            }
+            log.info("[SYNC] États certificats synchronisés depuis historique : {} mis à jour", updated);
+        } catch (Exception e) {
+            log.warn("[SYNC] Erreur lors de la synchronisation des états : {}", e.getMessage());
+        }
     }
 
     private int callActionApi(String url, String motifCode, boolean isRetry) {
@@ -929,9 +1660,9 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     }
 
     private void saveHistorique(String typeAction, String reference,
-                                 MotifAction motif,
-                                 Infos_AdministrateurAgencePayLoad agent,
-                                 String reponseApi) {
+            MotifAction motif,
+            Infos_AdministrateurAgencePayLoad agent,
+            String reponseApi) {
         HistoriqueAction h = new HistoriqueAction();
         h.setCertificateReference(reference);
         h.setTypeAction(typeAction);
@@ -941,9 +1672,12 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
         h.setProfilExecutant(agent.getProfilAgent());
         h.setOfficeCode(agent.getOffice_code());
         h.setStatutApres(switch (typeAction) {
-            case "SUSPENSION"  -> "SUSPENDED";
-            case "RESILIATION" -> "RESILIATED";
-            default            -> "CANCELLED";
+            case "SUSPENSION" ->
+                "SUSPENDED";
+            case "RESILIATION" ->
+                "RESILIATED";
+            default ->
+                "CANCELLED";
         });
         h.setReponseApi(reponseApi != null && reponseApi.length() > 500
                 ? reponseApi.substring(0, 500) : reponseApi);
@@ -951,18 +1685,45 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     }
 
     @Transactional(readOnly = true)
-    public List<HistoriqueAction> getHistoriqueByReference(String reference) {
-        return historiqueActionRepository.findByCertificateReferenceOrderByDateActionDesc(reference);
+    public List<HistoriqueActionDTO> getHistoriqueByReference(String reference) {
+        return toDTO(historiqueActionRepository.findByCertificateReferenceOrderByDateActionDesc(reference));
     }
 
     @Transactional(readOnly = true)
-    public List<HistoriqueAction> getHistoriqueByOffice(String officeCode) {
-        return historiqueActionRepository.findByOfficeCodeOrderByDateActionDesc(officeCode);
+    public List<HistoriqueActionDTO> getHistoriqueByOffice(String officeCode) {
+        return toDTO(historiqueActionRepository.findByOfficeCodeOrderByDateActionDesc(officeCode));
     }
 
     @Transactional(readOnly = true)
-    public List<HistoriqueAction> getHistoriqueByOfficeAndType(String officeCode, String typeAction) {
-        return historiqueActionRepository.findByOfficeCodeAndTypeActionOrderByDateActionDesc(officeCode, typeAction.toUpperCase());
+    public List<HistoriqueActionDTO> getHistoriqueByOfficeAndType(String officeCode, String typeAction) {
+        return toDTO(historiqueActionRepository.findByOfficeCodeAndTypeActionOrderByDateActionDesc(officeCode, typeAction.toUpperCase()));
+    }
+
+    private List<HistoriqueActionDTO> toDTO(List<HistoriqueAction> actions) {
+        java.util.Map<String, String> nameMap = administrateurAgencePayLoadRepository.findAll()
+                .stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        Infos_AdministrateurAgencePayLoad::getUsername,
+                        i -> (i.getClientName() != null && !i.getClientName().isBlank())
+                        ? i.getClientName()
+                        : (i.getLibelleAgence() != null ? i.getLibelleAgence() : i.getUsername()),
+                        (a, b) -> a
+                ));
+        return actions.stream().map(h -> new HistoriqueActionDTO(
+                h.getId(),
+                h.getCertificateReference(),
+                h.getTypeAction(),
+                h.getMotifCode(),
+                h.getMotifLibelle(),
+                h.getUsernameExecutant(),
+                nameMap.getOrDefault(h.getUsernameExecutant(), h.getUsernameExecutant()),
+                h.getProfilExecutant(),
+                h.getOfficeCode(),
+                h.getStatutAvant(),
+                h.getStatutApres(),
+                h.getReponseApi(),
+                h.getDateAction()
+        )).collect(java.util.stream.Collectors.toList());
     }
 
     public String getNatureDocument(String code) {

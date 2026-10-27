@@ -79,11 +79,30 @@ public class StockSyncService {
     // ════════════════════════════════════════════════════════════════
 
     public StockSyncResult syncNow() {
+        return syncBureaux(agenceRepo.findOneRepresentantParBureau());
+    }
+
+    /**
+     * Synchronisation synchrone avant production : attend la persistance du stock
+     * du seul bureau de l'utilisateur, sans déclencher une synchronisation globale.
+     */
+    public StockSyncResult syncBureau(String officeCode, String username) {
+        try {
+            var agence = agenceRepo.findByUsername(username)
+                    .filter(a -> officeCode != null && officeCode.equals(a.getOffice_code()));
+            if (agence.isEmpty()) {
+                return new StockSyncResult(0, 0, 0, 1, "Utilisateur ou bureau introuvable");
+            }
+            return syncBureaux(List.of(agence.get()));
+        } catch (Exception e) {
+            log.warn("[STOCK-SYNC] Échec avant production pour le bureau [{}]", officeCode, e);
+            return new StockSyncResult(0, 0, 0, 1, "Synchronisation du bureau impossible");
+        }
+    }
+
+    private StockSyncResult syncBureaux(List<Infos_AdministrateurAgencePayLoad> bureaux) {
         int created = 0, updated = 0, skipped = 0, errors = 0;
         String lastError = null;
-
-        // 1. Un représentant par bureau
-        List<Infos_AdministrateurAgencePayLoad> bureaux = agenceRepo.findOneRepresentantParBureau();
 
         if (bureaux.isEmpty()) {
             log.warn("[STOCK-SYNC] Aucun bureau trouvé dans ZEN_INFOS_ADMIN_AGENCE — sync annulée");
@@ -130,9 +149,19 @@ public class StockSyncService {
                         .findFirst()
                         .orElse(null);
 
-                if (officeData == null || officeData.values() == null || officeData.values().isEmpty()) {
-                    log.info("[STOCK-SYNC] Bureau [{}] absent de la réponse ppeatt-api — ignoré", officeCode);
-                    skipped++;
+                if (officeData == null) {
+                    lastError = "Bureau " + officeCode + " absent des statistiques ASAC";
+                    log.warn("[STOCK-SYNC] {} | endpoint={} | bureaux reçus={}", lastError,
+                            statisticsUrl, data.items().stream()
+                                    .map(ExternalUsageResponse.ExternalOfficeUsage::officeCode)
+                                    .limit(50).toList());
+                    errors++;
+                    continue;
+                }
+                if (officeData.values() == null || officeData.values().isEmpty()) {
+                    lastError = "Bureau " + officeCode + " présent dans ASAC mais sans stock par type";
+                    log.warn("[STOCK-SYNC] {} | endpoint={}", lastError, statisticsUrl);
+                    errors++;
                     continue;
                 }
 

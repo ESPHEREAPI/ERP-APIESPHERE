@@ -80,3 +80,9 @@ logging:
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %highlight(%-5level) %cyan(%logger{40}) - %msg%n"
   file:
     name: logs/esphere-ass-admin-dev.log
+
+# ASAC : environnement de test uniquement.
+api:
+  external:
+    base-url: https://ppeatt-api.asac.cm/api/v1
+  X-App-Id: "uF75y6t9Q7euKIsZG4LxVyVpv9pQTbyJzXDKokCCUaTLQRrjAGcoXYdF13IiMRTK"

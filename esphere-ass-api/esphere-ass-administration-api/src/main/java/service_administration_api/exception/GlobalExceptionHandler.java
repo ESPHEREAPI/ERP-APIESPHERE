@@ -166,10 +166,19 @@ public class GlobalExceptionHandler {
                 apiError.errors() != null ? apiError.errors() : Map.of(),
                 errorType);
 
-        return ResponseEntity.status(httpStatusToReturn).body(response);
+        return ResponseEntity.status(httpStatusToReturn)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(response);
     }
 
     // ── Base de données ───────────────────────────────────────────────────────
+
+    @ExceptionHandler(org.springframework.dao.QueryTimeoutException.class)
+    public ResponseEntity<ApiResponse<Void>> handleQueryTimeout(org.springframework.dao.QueryTimeoutException ex) {
+        log.warn("Délai maximal atteint pendant la recherche Oracle", ex);
+        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(ApiResponse.error(
+                "La recherche Oracle a dépassé le délai maximal. Cela ne signifie pas que la police est inexistante. Veuillez réessayer ou contacter l’administrateur.",
+                "DATABASE_TIMEOUT"));
+    }
 
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataAccess(DataAccessException ex) {

@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 /**
  *
@@ -30,6 +31,11 @@ import lombok.Setter;
 @Getter
 @Setter
 public class ProductionPayload implements Serializable {
+
+    /** Réponse ASAC intégrale, y compris les propriétés non modélisées. */
+    @jakarta.persistence.Lob
+    @Column(name = "ASAC_RESPONSE_JSON", columnDefinition = "CLOB")
+    private String asacResponseJson;
 
     private static final long serialVersionUID = 1L;
 
@@ -68,6 +74,7 @@ public class ProductionPayload implements Serializable {
 
     // Relation One-To-Many : une production a plusieurs certificats
     @OneToMany(mappedBy = "production", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    @BatchSize(size = 50)
     private List<CertificatePlayLoad> certificates = new ArrayList<>();
 
     // Constructeur vide obligatoire JPA

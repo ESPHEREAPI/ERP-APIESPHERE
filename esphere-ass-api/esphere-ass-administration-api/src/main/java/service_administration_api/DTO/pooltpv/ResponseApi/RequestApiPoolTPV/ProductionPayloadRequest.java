@@ -6,6 +6,7 @@ package service_administration_api.DTO.pooltpv.ResponseApi.RequestApiPoolTPV;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -18,11 +19,28 @@ import java.time.LocalDate;
  * @author USER01
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ProductionPayloadRequest(
         @JsonProperty("certificate_variant_code")
         String COULEUR_D_ATTESTATION_A_EDITER,
         @JsonProperty("rc")
         Integer PRIME_RC,
+        @JsonProperty("vignette")
+        Integer dta,
+        @JsonProperty("prime_nette")
+        Integer prime_nette,
+        @JsonProperty("prime_total")
+        Integer prime_total,
+        @JsonProperty("tva")
+        Integer tva,
+        @JsonProperty("code_exoneration")
+        String code_exoneration,
+        @JsonProperty("carte_rose")
+        Integer carte_rose,
+        @JsonProperty("fichier_central")
+        Integer fichier_central,
+        @JsonProperty("accessoires")
+        Integer accessoires,
         @JsonProperty("police_number")
         String NUMERO_DE_POLICE,
         @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
@@ -111,16 +129,36 @@ public record ProductionPayloadRequest(
         LocalDate DATE_DE_DELIVRANCE_PERMIS,
         // @JsonProperty("vehicle_has_trailer")     Boolean vehicleHasTrailer,
         //  @JsonProperty("trailer_licence_plate")   String trailerLicencePlate  // ✅ champ ajouté
-//        @JsonProperty("insured_code")
-//        String CODE_ASSURE,
-//        @JsonProperty("insured_profession")
-//        String PROFESSION_DE_L_ASSURE,
-//        @JsonProperty("insured_city")
-//        String VILLE_DE_L_ASSURE,
+        //        @JsonProperty("insured_code")
+        //        String CODE_ASSURE,
+        //        @JsonProperty("insured_profession")
+        //        String PROFESSION_DE_L_ASSURE,
+        //        @JsonProperty("insured_city")
+        //        String VILLE_DE_L_ASSURE,
         @JsonProperty("taxpayer_number")
         String TAXPAYER_NUMBER,
         @JsonProperty("vehicle_gross_weight")
-        Integer VEHICLE_GROSS_WEIGHT
-        ) {
+        Integer VEHICLE_GROSS_WEIGHT,
+        @JsonProperty("vehicle_displacement")
+        Integer VEHICLE_DISPLACEMENT,
+        @JsonProperty("payload_capacity")
+        Integer PAYLOAD_CAPACITY,
+        @JsonProperty("civil_liability")
+        Boolean CIVIL_LIABILITY,
+        @JsonProperty("vehicle_dual_control")
+        Boolean VEHICLE_DUAL_CONTROL,
+        @JsonProperty("vehicle_is_utility")
+        Boolean VEHICLE_IS_UTILITY,
+        @JsonProperty("vehicle_engine_type")
+        Boolean VEHICLE_ENGINE_TYPE,
+        @JsonProperty("insured_profession")
+        String PROFESSION_DE_L_ASSURE,
+        @JsonProperty("insured_profession_label")
+        String LIB_PROFESSION_DE_L_ASSURE,
+        // Alias attendus par l'API ASAC (en plus des noms existants)
+        @JsonProperty("driver_licence_number")
+        String DRIVER_LICENCE_NUMBER,
+        @JsonProperty("driver_licence_category")
+        String DRIVER_LICENCE_CATEGORY) {
 
 }
