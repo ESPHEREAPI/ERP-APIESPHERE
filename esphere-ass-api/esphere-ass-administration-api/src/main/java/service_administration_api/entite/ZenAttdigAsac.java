@@ -181,6 +181,47 @@ public class ZenAttdigAsac implements Serializable {
     @Column(name = "VEHICLE_ENGINE_TYPE")
     private Boolean vehicle_engine_type;
 
+    @Column(name = "REMORQUE")
+    private String trailerFlag;
+
+    @Column(name = "IMMATRICULATION_REMORQUE")
+    private String trailerLicencePlate;
+
+    @Column(name = "CHASSIS_REMORQUE")
+    private String trailerChassis;
+    @Column(name = "MARQUE_REMO")
+    private String trailerBrand;
+    @Column(name = "TYPE_REMORQUE")
+    private String trailerModel;
+
+    @Column(name = "ANNE_REMORQUE")
+    private LocalDate trailerFirstRegistrationDate;
+
+    @Column(name = "POIDS_REMORQUE")
+    private Integer trailerGrossWeight;
+    @Column(name = "CHARGE_UTILE_REMORQUE")
+    private Integer trailerPayloadCapacity;
+
+    public Integer getTrailerGrossWeight() { return trailerGrossWeight; }
+    public void setTrailerGrossWeight(Integer value) { trailerGrossWeight = value; }
+    public Integer getTrailerPayloadCapacity() { return trailerPayloadCapacity; }
+    public void setTrailerPayloadCapacity(Integer value) { trailerPayloadCapacity = value; }
+
+    public LocalDate getTrailerFirstRegistrationDate() { return trailerFirstRegistrationDate; }
+    public void setTrailerFirstRegistrationDate(LocalDate value) { trailerFirstRegistrationDate = value; }
+
+    public String getTrailerChassis() { return trailerChassis; }
+    public void setTrailerChassis(String value) { trailerChassis = value; }
+    public String getTrailerBrand() { return trailerBrand; }
+    public void setTrailerBrand(String value) { trailerBrand = value; }
+    public String getTrailerModel() { return trailerModel; }
+    public void setTrailerModel(String value) { trailerModel = value; }
+
+    public String getTrailerFlag() { return trailerFlag; }
+    public void setTrailerFlag(String trailerFlag) { this.trailerFlag = trailerFlag; }
+    public String getTrailerLicencePlate() { return trailerLicencePlate; }
+    public void setTrailerLicencePlate(String trailerLicencePlate) { this.trailerLicencePlate = trailerLicencePlate; }
+
     public String getCodeassure() {
         return codeassure;
     }

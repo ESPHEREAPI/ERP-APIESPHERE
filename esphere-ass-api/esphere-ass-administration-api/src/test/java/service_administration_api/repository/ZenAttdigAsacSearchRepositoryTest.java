@@ -58,4 +58,15 @@ class ZenAttdigAsacSearchRepositoryTest {
         assertNull(row.getPrimeRc());
         assertNull(row.getImmatriculation());
     }
+    @Test void readsFullTrailerDateFromOracleAndPreservesNull() throws Exception {
+        ResultSet rs = mock(ResultSet.class);
+        ResultSetMetaData meta = mock(ResultSetMetaData.class);
+        when(rs.getMetaData()).thenReturn(meta);
+        when(meta.getColumnCount()).thenReturn(1);
+        when(meta.getColumnLabel(1)).thenReturn("ANNE_REMORQUE");
+        when(rs.getDate(1)).thenReturn(Date.valueOf("2012-07-24"), (Date) null);
+        var rowMapper = new ZenAttdigAsacSearchRepository.ViewRowMapper();
+        assertEquals(java.time.LocalDate.of(2012, 7, 24), rowMapper.mapRow(rs, 0).getTrailerFirstRegistrationDate());
+        assertNull(rowMapper.mapRow(rs, 1).getTrailerFirstRegistrationDate());
+    }
 }

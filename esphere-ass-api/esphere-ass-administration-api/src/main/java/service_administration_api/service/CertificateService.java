@@ -195,11 +195,29 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
     // Pas de @Transactional ici : l'appel API externe ne doit pas être dans
     // une transaction Spring — si l'ASAC répond 422, la transaction ne se
     // retrouve pas en état rollback-only, évitant l'UnexpectedRollbackException.
+    public TrailerRcCalculator.Quote quoteTrailerRc(ProductionPayloadRequest production) {
+        return new TrailerRcCalculator().calculate(production);
+    }
+
+    public void validateTrailerRc(InsuranceCertificateRequest request) {
+        for (var production : request.productions()) {
+            if (Boolean.TRUE.equals(production.vehicleHasTrailer())) {
+                new TrailerRcCalculator().validate(production);
+                new TrailerProductionPreparer(objectMapper).validateDetails(production);
+            }
+        }
+    }
+
+    public InsuranceCertificateRequest prepareCertificateRequest(InsuranceCertificateRequest request) {
+        return new TrailerProductionPreparer(objectMapper).prepare(request);
+    }
+
     public ProductionPayloadResponse sendAndSave(InsuranceCertificateRequest request, String username) {
+        validateTrailerRc(request);
 
         // ── ÉTAPE 1 : Appel API externe (hors transaction) ───────────
         // Peut lever ExternalApiPayloadException (422, 401, etc.) → propagée directement
-        ProductionPayloadResponse apiResponse = callExternalApi(request, username);
+        ProductionPayloadResponse apiResponse = callExternalApi(prepareCertificateRequest(request), username);
 
         // ── ÉTAPES 2 & 3 : Sauvegarde en Oracle (dans sa propre transaction)
         return persistProduction(apiResponse, username);
@@ -883,9 +901,8 @@ private byte[] getPdfFromProduction(
         headers.set("Content-Type", "application/json;charset=UTF-8");
         headers.set("Authorization", "Bearer " + token_final);
 
-        List<ProductionPayloadRequest> productions = request.productions().stream()
-                .map(ZenAttdigAsacMapper::toProductionPayloadRequestFinal)
-                .toList();
+        // Already prepared once before authentication; retries reuse the same two lines.
+        List<ProductionPayloadRequest> productions = request.productions();
 
         InsuranceCertificateRequest request_new = new InsuranceCertificateRequest(
                 request.office_code(),

@@ -300,19 +300,26 @@ public class ZenAttdigAsacMapper {
                 (z.VEHICLE_GROSS_WEIGHT() != null && z.VEHICLE_GROSS_WEIGHT() != 0) ? z.VEHICLE_GROSS_WEIGHT() : null,
                 (z.VEHICLE_DISPLACEMENT() != null && z.VEHICLE_DISPLACEMENT() != 0) ? z.VEHICLE_DISPLACEMENT() : null,
                 (z.PAYLOAD_CAPACITY() != null && z.PAYLOAD_CAPACITY() != 0) ? z.PAYLOAD_CAPACITY() : null,
-                z.CIVIL_LIABILITY(),
-                z.VEHICLE_DUAL_CONTROL(),
-                z.VEHICLE_IS_UTILITY(),
-                z.VEHICLE_ENGINE_TYPE(),
+                Boolean.TRUE.equals(z.CIVIL_LIABILITY()),
+                Boolean.TRUE.equals(z.VEHICLE_DUAL_CONTROL()),
+                Boolean.TRUE.equals(z.VEHICLE_IS_UTILITY()),
+                Boolean.TRUE.equals(z.VEHICLE_ENGINE_TYPE()),
                 z.PROFESSION_DE_L_ASSURE(),
                 null, // insured_profession_label — non envoyé à l'API ASAC
                 z.NUMERO_PERMIS(), // driver_licence_number
-                z.CATEGORIE_PERMIS() // driver_licence_category
+                z.CATEGORIE_PERMIS(), // driver_licence_category
+                Boolean.TRUE.equals(z.vehicleHasTrailer()),
+                Boolean.TRUE.equals(z.vehicleHasTrailer()) ? z.trailerLicencePlate() : null,
+                // Lookup metadata is consumed by the form, not forwarded as ASAC vehicle fields.
+                null, null, null, null, null, null, null, null, null
         );
     }
 
     public static ProductionPayloadRequest toProductionPayloadRequest(ZenAttdigAsac z) {
         String type_souscripteur = z.getTypeSouscripteur().trim();
+        String trailerFlag = z.getTrailerFlag() == null ? "" : z.getTrailerFlag().trim();
+        boolean hasTrailer = "O".equalsIgnoreCase(trailerFlag)
+                || "1".equals(trailerFlag) || "true".equalsIgnoreCase(trailerFlag);
         System.out.println("profession assure  :" + z.getInsured_profession());
         return new ProductionPayloadRequest(
                 // certificate_variant_code → couleurAttestation (ex: "auto")
@@ -370,14 +377,25 @@ public class ZenAttdigAsacMapper {
                 (z.getVehiculpoids() != null && z.getVehiculpoids() != 0) ? z.getVehiculpoids() : null,
                 (z.getVehicle_displacement() != null && z.getVehicle_displacement() != 0) ? z.getVehicle_displacement() : null,
                 (z.getPayload_capacity() != null && z.getPayload_capacity() != 0) ? z.getPayload_capacity() : null,
-                z.getCivil_liability(),
-                z.getVehicle_dual_control(),
-                z.getVehicle_is_utility(),
-                z.getVehicle_engine_type(),
+                Boolean.TRUE.equals(z.getCivil_liability()),
+                Boolean.TRUE.equals(z.getVehicle_dual_control()),
+                Boolean.TRUE.equals(z.getVehicle_is_utility()),
+                Boolean.TRUE.equals(z.getVehicle_engine_type()),
                 z.getInsured_profession(),
                 z.getLibProfession(), // insured_profession_label (libellé Oracle)
                 z.getNumeroPermis(), // driver_licence_number
-                z.getCategoriePermis() // driver_licence_category
+                z.getCategoriePermis(), // driver_licence_category
+                hasTrailer,
+                hasTrailer ? z.getTrailerLicencePlate() : null,
+                hasTrailer ? z.getTrailerBrand() : null,
+                hasTrailer ? z.getTrailerModel() : null,
+                hasTrailer ? z.getTrailerChassis() : null,
+                hasTrailer ? z.getTrailerFirstRegistrationDate() : null,
+                hasTrailer ? z.getTrailerGrossWeight() : null,
+                hasTrailer ? z.getTrailerPayloadCapacity() : null,
+                hasTrailer ? z.getCategorie() : null,
+                null, // No tractor genre inheritance for a trailer.
+                hasTrailer ? z.getType() : null
         );
     }
 }

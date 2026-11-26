@@ -5,6 +5,9 @@
 package service_administration_api.controller;
 
 import jakarta.validation.Valid;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -47,20 +50,33 @@ public class CertificateController {
     private final Infos_AdministrateurAgencePayLoadRepository agentRepository;
     private final StockAttestationRepository stockRepository;
     private final StockSyncService stockSyncService;
+    private final ObjectMapper objectMapper;
 
     public CertificateController(CertificateService service,
             Infos_AdministrateurAgencePayLoadRepository agentRepository,
             StockAttestationRepository stockRepository,
-            StockSyncService stockSyncService) {
+            StockSyncService stockSyncService, ObjectMapper objectMapper) {
         this.service = service;
         this.agentRepository = agentRepository;
         this.stockRepository = stockRepository;
         this.stockSyncService = stockSyncService;
+        this.objectMapper = objectMapper;
     }
 
     // ════════════════════════════════════════════════════════════════
     // ENDPOINT 1 : POST /api/v1/certificates/{username}
     // ════════════════════════════════════════════════════════════════
+    @PostMapping("/trailer-rc/quote")
+    public ResponseEntity<service_administration_api.service.TrailerRcCalculator.Quote> quoteTrailerRc(
+            @RequestBody service_administration_api.DTO.pooltpv.ResponseApi.RequestApiPoolTPV.ProductionPayloadRequest production) {
+        return ResponseEntity.ok(service.quoteTrailerRc(production));
+    }
+
+    @PostMapping("/prepare")
+    public ResponseEntity<InsuranceCertificateRequest> prepareCertificate(@RequestBody @Valid InsuranceCertificateRequest request) {
+        return ResponseEntity.ok(service.prepareCertificateRequest(request));
+    }
+
     @PostMapping("/{username}")
     public ResponseEntity<ProductionPayloadResponse> createCertificate(
             @PathVariable String username,
@@ -74,7 +90,10 @@ public class CertificateController {
         }
         String officeCode = agent.getOffice_code();
 
-        int quantiteDemandee = request.productions().size();
+        service.validateTrailerRc(request);
+
+        int quantiteDemandee = request.productions().stream()
+                .mapToInt(production -> Boolean.TRUE.equals(production.vehicleHasTrailer()) ? 2 : 1).sum();
         List<StockAttestation> stocks = stockRepository.findByOfficeCode(officeCode);
         for (int tentative = 0; tentative < 2 && !stockSuffisant(stocks, quantiteDemandee); tentative++) {
             // Ne jamais rejouer la production : seules les statistiques sont rechargées.
@@ -345,7 +364,7 @@ public ResponseEntity<byte[]> downloadProductionArchive(
      * absente : { exists: false, policeNumber: "..." }
      */
     @GetMapping("/check")
-    public ResponseEntity<InsuranceCertificateRequest> checkPolice(
+    public ResponseEntity<JsonNode> checkPolice(
             @RequestParam("police") String policeNumber, @RequestParam("username") String username) {
 
         if (policeNumber == null || policeNumber.isBlank()) {
@@ -354,8 +373,17 @@ public ResponseEntity<byte[]> downloadProductionArchive(
 
         InsuranceCertificateRequest response
                 = service.checkPolice(policeNumber.trim(),username.trim());
-        System.out.println(""+response);
 
-        return ResponseEntity.ok(response);
+
+        // Compatibilite du formulaire existant : seule cette reponse expose vignette.
+        // Le DTO de production conserve dta pour tous les appels a ASAC.
+        ObjectNode formResponse = objectMapper.valueToTree(response);
+        for (JsonNode production : formResponse.path("productions")) {
+            if (production instanceof ObjectNode fields) {
+                JsonNode dta = fields.remove("dta");
+                if (dta != null) fields.set("vignette", dta);
+            }
+        }
+        return ResponseEntity.ok(formResponse);
     }
 }

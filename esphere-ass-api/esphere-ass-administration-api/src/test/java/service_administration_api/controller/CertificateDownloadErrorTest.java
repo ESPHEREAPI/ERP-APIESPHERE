@@ -18,7 +18,7 @@ class CertificateDownloadErrorTest {
                 new ApiErrorPayloadResponse("Document ASAC indisponible", Map.of())));
         var controller = new CertificateController(service,
                 mock(Infos_AdministrateurAgencePayLoadRepository.class),
-                mock(StockAttestationRepository.class), mock(StockSyncService.class));
+                mock(StockAttestationRepository.class), mock(StockSyncService.class), new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
         var mvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         mvc.perform(get("/certificates/ref/REF/download").accept(MediaType.APPLICATION_PDF))

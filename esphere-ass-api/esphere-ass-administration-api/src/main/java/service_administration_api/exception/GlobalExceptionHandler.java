@@ -136,6 +136,12 @@ public class GlobalExceptionHandler {
                         ValidationErrorPayloadResponse.ErrorType.STOCK_INSUFFICIENT));
     }
 
+    @ExceptionHandler(TrailerRcException.class)
+    public ResponseEntity<Map<String, Object>> handleTrailerRc(TrailerRcException ex) {
+        return ResponseEntity.unprocessableEntity().body(Map.of(
+                "status", 422, "message", ex.getMessage(), "params", ex.getParameters()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalArgument(IllegalArgumentException ex) {
         log.warn("Argument invalide : {}", ex.getMessage());

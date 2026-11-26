@@ -4,6 +4,7 @@
  */
 package service_administration_api.DTO.pooltpv.ResponseApi.RequestApiPoolTPV;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -25,7 +26,8 @@ public record ProductionPayloadRequest(
         String COULEUR_D_ATTESTATION_A_EDITER,
         @JsonProperty("rc")
         Integer PRIME_RC,
-        @JsonProperty("vignette")
+        @JsonProperty("dta")
+        @JsonAlias("vignette")
         Integer dta,
         @JsonProperty("prime_nette")
         Integer prime_nette,
@@ -127,8 +129,6 @@ public record ProductionPayloadRequest(
         @JsonDeserialize(using = LocalDateDeserializer.class)
         @JsonProperty("driver_licence_issued_at")
         LocalDate DATE_DE_DELIVRANCE_PERMIS,
-        // @JsonProperty("vehicle_has_trailer")     Boolean vehicleHasTrailer,
-        //  @JsonProperty("trailer_licence_plate")   String trailerLicencePlate  // ✅ champ ajouté
         //        @JsonProperty("insured_code")
         //        String CODE_ASSURE,
         //        @JsonProperty("insured_profession")
@@ -159,6 +159,31 @@ public record ProductionPayloadRequest(
         @JsonProperty("driver_licence_number")
         String DRIVER_LICENCE_NUMBER,
         @JsonProperty("driver_licence_category")
-        String DRIVER_LICENCE_CATEGORY) {
+        String DRIVER_LICENCE_CATEGORY,
+        @JsonProperty("vehicle_has_trailer")
+        Boolean vehicleHasTrailer,
+        @JsonProperty("trailer_licence_plate")
+        String trailerLicencePlate,
+        @JsonProperty("trailer_brand")
+        String trailerBrand,
+        @JsonProperty("trailer_model")
+        String trailerModel,
+        @JsonProperty("trailer_chassis")
+        String trailerChassis,
+        @JsonProperty("trailer_first_registration_date")
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        @JsonSerialize(using = LocalDateSerializer.class)
+        @JsonDeserialize(using = LocalDateDeserializer.class)
+        LocalDate trailerFirstRegistrationDate,
+        @JsonProperty("trailer_gross_weight")
+        Integer trailerGrossWeight,
+        @JsonProperty("trailer_payload_capacity")
+        Integer trailerPayloadCapacity,
+        @JsonProperty("trailer_category")
+        String trailerCategory,
+        @JsonProperty("trailer_genre")
+        String trailerGenre,
+        @JsonProperty("trailer_type")
+        String trailerType) {
 
 }

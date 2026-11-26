@@ -53,4 +53,9 @@ class PoliceNativeQueryTest {
         assertFalse(query.contains("fetch first"));
         assertFalse(query.contains("rownum")); // A fleet must not be truncated.
     }
+    @Test void temporarilyUsesChautireForBothTrailerWeights() throws Exception {
+        String query = sql().toUpperCase(Locale.ROOT).replaceAll("\\s+", " ");
+        assertTrue(query.contains("MAX (CHAUTIRE) POIDS_REMORQUE"));
+        assertTrue(query.contains("MAX (CHAUTIRE) CHARGE_UTILE_REMORQUE"));
+    }
 }

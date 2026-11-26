@@ -21,7 +21,7 @@ class CertificateStockRetryTest {
     private final Infos_AdministrateurAgencePayLoadRepository agents = mock(Infos_AdministrateurAgencePayLoadRepository.class);
     private final StockAttestationRepository stocks = mock(StockAttestationRepository.class);
     private final StockSyncService sync = mock(StockSyncService.class);
-    private final CertificateController controller = new CertificateController(service, agents, stocks, sync);
+    private final CertificateController controller = new CertificateController(service, agents, stocks, sync, new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
     private final InsuranceCertificateRequest request = new InsuranceCertificateRequest(
             "BD1000", "117", "cima", List.of(mock(ProductionPayloadRequest.class)));
 
@@ -84,5 +84,18 @@ class CertificateStockRetryTest {
         assertEquals(401, controller.createCertificate("user", request).getStatusCode().value());
         verifyNoInteractions(sync, stocks);
         verify(service, never()).sendAndSave(any(), any());
+    }
+    @Test void combinedVehicleNeedsTwoAttestationsBeforeIssuance() {
+        when(request.productions().getFirst().vehicleHasTrailer()).thenReturn(true);
+        when(stocks.findByOfficeCode("BD1000")).thenReturn(stock(1));
+        assertEquals(422, controller.createCertificate("user", request).getStatusCode().value());
+        verify(sync, times(2)).syncBureau("BD1000", "user");
+        verify(service, never()).sendAndSave(any(), any());
+    }
+    @Test void twoAvailableAttestationsAllowCombinedVehicleWithoutReload() {
+        when(request.productions().getFirst().vehicleHasTrailer()).thenReturn(true);
+        when(stocks.findByOfficeCode("BD1000")).thenReturn(stock(2));
+        assertEquals(201, controller.createCertificate("user", request).getStatusCode().value());
+        verifyNoInteractions(sync);
     }
 }
