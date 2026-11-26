@@ -51,6 +51,7 @@ esphere-ass-api/*.7z
 esphere-ass-api/*.exe
 esphere-ass-api/*.jare
 esphere-ass-api/*.rar
+boost.sms/target/
 
 
 # ===== IDE - NetBeans =====

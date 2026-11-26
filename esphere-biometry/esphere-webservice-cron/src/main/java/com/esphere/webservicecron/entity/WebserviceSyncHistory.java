@@ -50,10 +50,23 @@ public class WebserviceSyncHistory {
     @Column(name = "nb_echecs")
     private Integer nbEchecs;
 
+    @Column(name = "nb_creations")
+    private Integer nbCreations;
+
+    @Column(name = "nb_mis_a_jour")
+    private Integer nbMisAJour;
+
+    @Column(name = "nb_desactives")
+    private Integer nbDesactives;
+
     // length > 16_777_215 force Hibernate a mapper en LONGTEXT (et non TINYTEXT par defaut)
     @Lob
     @Column(name = "details_echecs", length = 16_777_216)
     private String detailsEchecs;
+
+    @Lob
+    @Column(name = "details_traites", length = 16_777_216)
+    private String detailsTraites;
 
     @Lob
     @Column(name = "message_erreur", length = 16_777_216)

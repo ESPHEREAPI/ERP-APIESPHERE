@@ -206,15 +206,15 @@
   color: white;
 }
 
-/* Bouton d'affichage du mot de passe */
-.btn-outline-secondary {
+/* Bouton d'affichage du mot de passe (dans un input-group uniquement) */
+.input-group-append .btn-outline-secondary {
   border: 2px solid #e9ecef;
   border-left: none;
   color: var(--secondary-color);
   transition: var(--transition);
 }
 
-.btn-outline-secondary:hover {
+.input-group-append .btn-outline-secondary:hover {
   background: var(--secondary-color);
   border-color: var(--secondary-color);
   color: white;
@@ -222,13 +222,13 @@
 
 /* Bouton de connexion */
 .btn-primary {
-  background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
-  border: none;
+  background: linear-gradient(135deg, #007bff, #0056b3) !important;
+  border: none !important;
   border-radius: var(--border-radius);
-  padding: 0.75rem 1.5rem;
+  padding: 0.5rem 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: #fff !important;
+  font-size: 0.85rem;
   transition: var(--transition);
   position: relative;
   overflow: hidden;
@@ -237,6 +237,7 @@
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-2px);
   box-shadow: 0 8px 25px rgba(0, 123, 255, 0.3);
+  color: #fff !important;
 }
 
 .btn-primary:active {
@@ -244,9 +245,11 @@
 }
 
 .btn-primary:disabled {
-  opacity: 0.6;
+  opacity: 0.65;
   cursor: not-allowed;
   transform: none;
+  background: linear-gradient(135deg, #007bff, #0056b3) !important;
+  color: #fff !important;
 }
 
 .btn-primary::before {
@@ -521,4 +524,15 @@ a:hover {
 .lang-btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 3px 8px rgba(0,0,0,0.15);
+}
+
+.lang-btn.btn-outline-secondary {
+  border: 1px solid #6c757d;
+  color: #6c757d;
+  background: transparent;
+}
+
+.lang-btn.btn-outline-secondary:hover {
+  background: #6c757d;
+  color: white;
 }

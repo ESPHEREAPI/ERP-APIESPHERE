@@ -3,6 +3,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { UserSession } from '../../../core/model/user-session';
 import { AuthService } from '../../../core/auth/auth.service';
 import { CertificateService } from '../../../core/services/certificate.service';
+import { StockService } from '../../../core/services/stock.service';
 import { CertificatePreviewComponent } from '../../certificates/certificate-preview/certificate-preview.component';
 import { ProductionData } from '../../../core/model/ProductionData';
 import { ApiResponse } from '../../../core/model/ApiResponse';
@@ -28,6 +29,33 @@ export class DashboardPayloadComponent implements OnInit {
   // ── Prévisualisation / impression ───────────────────────────
   previewProduction: ApiResponse<ProductionData> | null = null;
   showPreview = false;
+  previewReference: string | null = null;
+  detailKind: 'cima' | 'rose' = 'cima';
+  detailCertificates: any[] = [];
+  documentError = '';
+
+  certificatesFor(prod: ProductionData, kind: 'cima' | 'rose'): any[] {
+    const parents = prod.certificates ?? [];
+    return kind === 'cima' ? parents : parents.filter(c => c.child_certificate).map(c => ({
+      ...c, ...c.child_certificate, certificate_variant: null, child_certificate: null
+    }));
+  }
+
+  selectDetailKind(kind: 'cima' | 'rose'): void {
+    this.detailKind = kind;
+    this.detailCertificates = this.selectedProduction ? this.certificatesFor(this.selectedProduction, kind) : [];
+  }
+
+  stateLabel(cert: any): string {
+    return typeof cert.state === 'string' ? cert.state : cert.state?.label || cert.state?.name || '—';
+  }
+
+  stateClass(cert: any): string {
+    const state = (typeof cert.state === 'string' ? cert.state : cert.state?.name || '').toLowerCase();
+    return ['active', 'issued', 'printed'].includes(state) ? 'badge-success'
+      : ['suspended', 'pending'].includes(state) ? 'badge-warning'
+      : state === 'cancelled' ? 'badge-danger' : 'badge-secondary';
+  }
 
   // ── États téléchargement ────────────────────────────────────
   downloadingCertRef: string | null = null;
@@ -38,10 +66,12 @@ export class DashboardPayloadComponent implements OnInit {
     totalCertificates: 0,
     pdfDownloaded:     0,
     todayProductions:  0,
-    stockRemaining:    450,
-    stockPercent:      55,
-    yellowCerts:       0,
-    greenCerts:        0,
+    stockRemaining:    0,
+    stockPercent:      0,
+    cimaCerts:         0,
+    carteRoseCerts:    0,
+    cimaIssued: 0,
+    roseIssued: 0,
   };
 
   // Chaque élément est un ProductionData (déjà extrait de ApiResponse.data)
@@ -49,12 +79,39 @@ export class DashboardPayloadComponent implements OnInit {
 
   constructor(
     private authService:        AuthService,
-    private certificateService: CertificateService
+    private certificateService: CertificateService,
+    private stockService:       StockService
   ) {}
 
   ngOnInit(): void {
     this.session = this.authService.currentUserValue;
     this.loadDashboardData();
+    this.loadStockData();
+  }
+
+  loadStockData(): void {
+    const officeCode = this.session?.agencyCode;
+    if (!officeCode) return;
+
+    this.stockService.getStocksParBureau(officeCode).subscribe({
+      next: (res) => {
+        const stocks = res.data ?? [];
+        this.stats.cimaCerts = stocks.filter(s => s.certTypeCode === 'cima')
+          .reduce((sum, s) => sum + (s.quantiteDisponible ?? 0), 0);
+        this.stats.carteRoseCerts = stocks.filter(s => s.certTypeCode === 'carte-rose')
+          .reduce((sum, s) => sum + (s.quantiteDisponible ?? 0), 0);
+
+        const totalDisponible = stocks.reduce((sum, s) => sum + s.quantiteDisponible, 0);
+        const totalConsomme = stocks.reduce((sum, s) => sum + s.quantiteTotalConsommee, 0);
+        const totalApprovisionne = stocks.reduce((sum, s) => sum + s.quantiteTotaleApprovisionnee, 0);
+
+        this.stats.stockRemaining = totalDisponible;
+        this.stats.stockPercent = totalApprovisionne > 0
+          ? Math.round((totalConsomme / totalApprovisionne) * 100)
+          : 0;
+      },
+      error: () => { /* stock non disponible — garde les valeurs par défaut à 0 */ }
+    });
   }
 
   loadDashboardData(): void {
@@ -70,18 +127,16 @@ export class DashboardPayloadComponent implements OnInit {
         this.recentProductions = productions.slice(0, 8);
 
         this.stats.totalProductions  = productions.length;
-        this.stats.totalCertificates = productions.reduce(
-          (sum, p) => sum + (p.certificates?.length ?? 0), 0
-        );
-        this.stats.pdfDownloaded = this.stats.totalCertificates;
+        this.stats.cimaIssued = productions.reduce((sum,p) => sum + (p.certificates?.length ?? 0), 0);
+        this.stats.roseIssued = productions.reduce((sum,p) => sum + this.certificatesFor(p,'rose').length, 0);
+        this.stats.totalCertificates = this.stats.cimaIssued + this.stats.roseIssued;
+        this.stats.pdfDownloaded = productions.reduce((sum,p) => sum +
+          [...this.certificatesFor(p,'cima'), ...this.certificatesFor(p,'rose')].filter(c => c.download_link).length, 0);
 
         const todayStr = new Date().toLocaleDateString('fr-FR'); // "DD/MM/YYYY"
         this.stats.todayProductions = productions.filter(p =>
           p.formatted_created_at?.startsWith(todayStr)
         ).length;
-
-        this.stats.yellowCerts = this.stats.totalCertificates;
-        this.stats.greenCerts  = 0;
 
         this.isLoading = false;
       },
@@ -101,6 +156,8 @@ export class DashboardPayloadComponent implements OnInit {
 
   openDetail(prod: ProductionData): void {
     this.selectedProduction = prod;
+    this.selectDetailKind('cima');
+    this.documentError = '';
     this.showDetailModal = true;
     document.body.classList.add('modal-open');
   }
@@ -112,7 +169,8 @@ export class DashboardPayloadComponent implements OnInit {
   }
 
   /** Ouvre le composant preview — enveloppe ProductionData dans ApiResponse */
-  openPreview(prod: ProductionData): void {
+  openPreview(prod: ProductionData, reference: string | null = null): void {
+    this.previewReference = reference;
     this.previewProduction = { status: 200, message: '', data: prod };
     this.showPreview = true;
   }
@@ -120,6 +178,7 @@ export class DashboardPayloadComponent implements OnInit {
   closePreview(): void {
     this.showPreview = false;
     this.previewProduction = null;
+    if (this.showDetailModal) document.body.classList.add('modal-open');
   }
 
   /** Alias any pour éviter les erreurs strict-template sur les champs non-optionnels */
@@ -135,15 +194,15 @@ export class DashboardPayloadComponent implements OnInit {
         cert.reference
       );
     } catch (err) {
-      console.error('Erreur téléchargement certificat :', err);
+      this.documentError = err instanceof Error ? err.message : 'Téléchargement impossible.';
     } finally {
       this.downloadingCertRef = null;
     }
   }
 
   /** Télécharge toutes les attestations de la production sélectionnée → 1 PDF fusionné */
-  async downloadProductionById(prod: ProductionData): Promise<void> {
-    const certs = (prod?.certificates ?? []).map(c => ({
+  async downloadProductionById(prod: ProductionData, kind: 'cima' | 'rose' = this.detailKind): Promise<void> {
+    const certs = this.certificatesFor(prod, kind).map(c => ({
       download_link: c.download_link,
       reference:     c.reference,
     }));
@@ -151,9 +210,9 @@ export class DashboardPayloadComponent implements OnInit {
 
     this.downloadingProd = true;
     try {
-      await this.certificateService.downloadProductionAsPdf(certs, prod.reference);
+      await this.certificateService.downloadProductionAsPdf(certs, kind + '-' + prod.reference);
     } catch (err) {
-      console.error('Erreur téléchargement production :', err);
+      this.documentError = err instanceof Error ? err.message : 'Téléchargement impossible.';
     } finally {
       this.downloadingProd = false;
     }

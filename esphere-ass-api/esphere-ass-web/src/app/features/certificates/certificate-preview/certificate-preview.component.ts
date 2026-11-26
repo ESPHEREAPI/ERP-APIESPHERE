@@ -1,7 +1,9 @@
 import {
   Component, Input, Output, EventEmitter,
-  OnChanges, SimpleChanges, HostListener
+  OnChanges, OnDestroy, SimpleChanges, HostListener
 } from '@angular/core';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { Subscription } from 'rxjs';
 import { CommonModule }      from '@angular/common';
 import { CertificateService } from '../../../core/services/certificate.service';
 import { ApiResponse }        from '../../../core/model/ApiResponse';
@@ -15,10 +17,26 @@ import { CertificateInfo }    from '../../../core/model/CertificateInfo';
   templateUrl: './certificate-preview.component.html',
   styleUrl: './certificate-preview.component.css'
 })
-export class CertificatePreviewComponent implements OnChanges {
+export class CertificatePreviewComponent implements OnChanges, OnDestroy {
 
   @Input()  production: ApiResponse<ProductionData> | null = null;
   @Input()  visible     = false;
+  @Input() initialReference: string | null = null;
+  documentKind: 'cima' | 'rose' = 'cima';
+  parentCertificates: CertificateInfo[] = [];
+  roseCertificates: CertificateInfo[] = [];
+  batchProgress = 0;
+  batchError = '';
+  pdfUrls: Record<string, SafeResourceUrl> = {};
+  private requests = new Subscription();
+  private loadingRefs = new Set<string>();
+  private printUrls: string[] = [];
+  get groupLabel(): string { return this.documentKind === 'cima' ? 'Attestations CIMA' : 'Cartes Roses'; }
+  selectKind(kind: 'cima' | 'rose'): void {
+    if (this.downloadingAll) return;
+    this.documentKind = kind; this.activeIndex = 0; this.batchError = '';
+  }
+  stateLabel(cert: any): string { return typeof cert?.state === 'string' ? cert.state : cert?.state?.label || cert?.state?.name || '—'; }
   @Output() closeEvent  = new EventEmitter<void>();
 
   // Index du certificat affiché dans le carousel
@@ -36,22 +54,29 @@ export class CertificatePreviewComponent implements OnChanges {
   get prod(): any { return this.production?.data; }
 
   get certs(): CertificateInfo[] {
-    return this.production?.data?.certificates ?? [];
+    return this.documentKind === 'cima' ? this.parentCertificates : this.roseCertificates;
   }
 
   get activeCert(): CertificateInfo | null {
     return this.certs[this.activeIndex] ?? null;
   }
 
-  constructor(private certificateService: CertificateService) {}
+  constructor(private certificateService: CertificateService, private sanitizer: DomSanitizer) {}
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['visible']?.currentValue === true) {
-      this.activeIndex  = 0;
-      this.imageUrls    = {};
-      this.imageErrors  = {};
+    if (this.visible) {
+      this.clearDocuments();
+      this.parentCertificates = this.production?.data?.certificates ?? [];
+      this.roseCertificates = this.parentCertificates.filter(c => c.child_certificate).map(c => {
+        const child = c.child_certificate!;
+        return { ...c, ...child, state: this.stateLabel(child), child_certificate: null };
+      });
+      this.documentKind = this.roseCertificates.some(c => c.reference === this.initialReference) ? 'rose' : 'cima';
+      this.activeIndex = Math.max(0, this.certs.findIndex(c => c.reference === this.initialReference));
+      this.batchError = '';
       document.body.classList.add('modal-open');
-    } else if (changes['visible']?.currentValue === false) {
+    } else {
+      this.clearDocuments();
       document.body.classList.remove('modal-open');
     }
   }
@@ -62,6 +87,7 @@ export class CertificatePreviewComponent implements OnChanges {
   }
 
   close(): void {
+    if (this.downloadingAll) return;
     document.body.classList.remove('modal-open');
     this.closeEvent.emit();
   }
@@ -79,89 +105,43 @@ export class CertificatePreviewComponent implements OnChanges {
   }
 
   // ── Impression d'UN certificat ───────────────────────────────────
-  printSingle(cert: CertificateInfo): void {
-    if (!cert.download_link && !cert.reference) return;
-    const imgSrc = this.getImageSrc(cert);
-    const win = window.open('', '_blank', 'width=900,height=700');
-    if (!win) return;
-    win.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Attestation ${cert.reference}</title>
-        <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body { display: flex; justify-content: center; align-items: flex-start; }
-          img { max-width: 100%; height: auto; display: block; }
-          @media print {
-            body { margin: 0; }
-            img { width: 100%; page-break-after: avoid; }
-          }
-        </style>
-      </head>
-      <body>
-        <img src="${imgSrc}" onload="window.print();window.close();"
-             onerror="document.body.innerHTML='<p>Impossible de charger l\\'image</p>'"/>
-      </body>
-      </html>
-    `);
-    win.document.close();
+  async printSingle(cert: CertificateInfo): Promise<void> {
+    await this.printDocuments([cert]);
   }
 
-  // ── Impression de TOUTES les attestations ───────────────────────
-  printAll(): void {
-    const certs = this.certs.filter(c => c.download_link);
-    if (!certs.length) return;
+  async printAll(): Promise<void> {
+    await this.printDocuments([...this.certs]);
+  }
 
-    const imgTags = certs.map(c =>
-      `<div class="page"><img src="${this.getImageSrc(c)}" /><p class="ref">${c.reference} — ${c.police_number ?? ''}</p></div>`
-    ).join('');
-
-    const win = window.open('', '_blank', 'width=900,height=700');
-    if (!win) return;
-    win.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Attestations — ${this.production?.data?.reference}</title>
-        <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body { font-family: Arial, sans-serif; }
-          .page { page-break-after: always; text-align: center; padding: 8px; }
-          .page:last-child { page-break-after: avoid; }
-          img { max-width: 100%; height: auto; }
-          .ref { font-size: 11px; color: #555; margin-top: 4px; }
-          @media print { .page { padding: 0; } }
-        </style>
-      </head>
-      <body>
-        ${imgTags}
-        <script>
-          let loaded = 0;
-          const imgs = document.querySelectorAll('img');
-          const total = imgs.length;
-          imgs.forEach(img => {
-            if (img.complete) { loaded++; if(loaded===total) window.print(); }
-            else {
-              img.onload  = () => { loaded++; if(loaded===total){ window.print(); } };
-              img.onerror = () => { loaded++; if(loaded===total){ window.print(); } };
-            }
-          });
-          if (total === 0) window.print();
-        </script>
-      </body>
-      </html>
-    `);
-    win.document.close();
+  private async printDocuments(certs: CertificateInfo[]): Promise<void> {
+    if (!certs.length || this.downloadingAll) return;
+    const win = window.open('', '_blank');
+    if (!win) { this.batchError = 'Autorisez l’ouverture de la fenêtre d’impression.'; return; }
+    win.document.title = this.groupLabel;
+    win.document.body.textContent = 'Préparation de tous les documents du groupe…';
+    this.downloadingAll = true; this.batchProgress = 0; this.batchError = '';
+    try {
+      const blob = await this.certificateService.buildCertificatesPdf(certs,
+        completed => { this.batchProgress = completed; });
+      const url = URL.createObjectURL(blob);
+      this.printUrls.push(url);
+      // Un seul PDF contient tout le groupe, dans l'ordre de la flotte.
+      if (!win.closed) win.location.href = url;
+    } catch (error) {
+      this.batchError = error instanceof Error ? error.message : 'Impression impossible.';
+      if (!win.closed) win.document.body.textContent = this.batchError;
+    } finally { this.downloadingAll = false; }
   }
 
   // ── Téléchargement PDF individuel ───────────────────────────────
   async downloadPdf(cert: CertificateInfo): Promise<void> {
     if (!cert.download_link) return;
     this.downloadingRef = cert.reference;
+    this.batchError = '';
     try {
       await this.certificateService.downloadSingleCertAsPdf(cert.download_link, cert.reference);
     } catch (e) {
+      this.batchError = e instanceof Error ? e.message : String(e);
       console.error(e);
     } finally {
       this.downloadingRef = null;
@@ -170,31 +150,46 @@ export class CertificatePreviewComponent implements OnChanges {
 
   // ── Téléchargement PDF fusionné ──────────────────────────────────
   async downloadAllPdf(): Promise<void> {
-    const certs = this.certs.map(c => ({ download_link: c.download_link, reference: c.reference }));
-    if (!certs.length) return;
-    this.downloadingAll = true;
+    if (!this.certs.length || this.downloadingAll) return;
+    const certs = [...this.certs];
+    this.downloadingAll = true; this.batchProgress = 0; this.batchError = '';
     try {
-      await this.certificateService.downloadProductionAsPdf(certs, this.production?.data?.reference ?? 'production');
-    } catch (e) {
-      console.error(e);
-    } finally {
-      this.downloadingAll = false;
-    }
+      const blob = await this.certificateService.buildCertificatesPdf(certs,
+        completed => { this.batchProgress = completed; });
+      this.certificateService.triggerDownload(blob, this.documentKind + '-' + this.prod.reference + '.pdf');
+    } catch (error) {
+      this.batchError = error instanceof Error ? error.message : 'Génération impossible.';
+    } finally { this.downloadingAll = false; }
   }
 
   onImageError(ref: string): void {
-    if (this.fallbackUrls[ref]) {
-      this.imageErrors[ref] = true;
-      return;
-    }
-    this.certificateService.downloadPdf(ref).subscribe({
-      next: (blob) => {
+    if (this.loadingRefs.has(ref) || this.pdfUrls[ref]) return;
+    if (this.fallbackUrls[ref]) { this.imageErrors[ref] = true; return; }
+    this.loadingRefs.add(ref);
+    this.requests.add(this.certificateService.downloadPdf(ref).subscribe({
+      next: blob => {
+        this.loadingRefs.delete(ref);
+        if (!['application/pdf', 'image/png', 'image/jpeg'].includes(blob.type)) {
+          this.imageErrors[ref] = true; return;
+        }
         this.fallbackUrls[ref] = URL.createObjectURL(blob);
+        if (blob.type === 'application/pdf') {
+          this.pdfUrls[ref] = this.sanitizer.bypassSecurityTrustResourceUrl(this.fallbackUrls[ref]);
+        }
       },
-      error: () => {
-        this.imageErrors[ref] = true;
-      }
-    });
+      error: () => { this.loadingRefs.delete(ref); this.imageErrors[ref] = true; }
+    }));
+  }
+
+  private clearDocuments(): void {
+    this.requests.unsubscribe(); this.requests = new Subscription();
+    Object.values(this.fallbackUrls).forEach(url => URL.revokeObjectURL(url));
+    this.fallbackUrls = {}; this.pdfUrls = {}; this.imageErrors = {}; this.loadingRefs.clear();
+  }
+  ngOnDestroy(): void {
+    this.clearDocuments();
+    this.printUrls.forEach(url => URL.revokeObjectURL(url));
+    document.body.classList.remove('modal-open');
   }
 
   getImageSrc(cert: CertificateInfo): string {

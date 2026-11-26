@@ -28,7 +28,7 @@
                 Prévisualisation — <code class="text-info">{{ prod?.reference }}</code>
               </h5>
               <small class="text-white-50">
-                {{ certs.length }} attestation{{ certs.length > 1 ? 's' : '' }}
+                {{ groupLabel }} · {{ certs.length }} documents
                 · {{ prod?.channel | uppercase }}
                 · {{ prod?.office?.name }}
               </small>
@@ -41,32 +41,44 @@
             <!-- Imprimer tout -->
             <button class="btn btn-warning btn-sm"
                     (click)="printAll()"
+                    [disabled]="downloadingAll || !certs.length"
                     title="Imprimer toutes les attestations">
               <i class="fas fa-print mr-1"></i>
-              <span class="d-none d-md-inline">Tout imprimer</span>
+              <span class="d-none d-md-inline">Imprimer tout le groupe</span>
             </button>
 
             <!-- Télécharger PDF fusionné -->
             <button class="btn btn-success btn-sm"
                     (click)="downloadAllPdf()"
-                    [disabled]="downloadingAll"
-                    title="Télécharger PDF fusionné">
+                    [disabled]="downloadingAll || !certs.length"
+                    title="Télécharger le groupe complet">
               <span *ngIf="downloadingAll"
                     class="spinner-border spinner-border-sm mr-1"></span>
               <i *ngIf="!downloadingAll" class="fas fa-file-pdf mr-1"></i>
               <span class="d-none d-md-inline">
-                {{ downloadingAll ? 'Génération…' : 'PDF fusionné' }}
+                {{ downloadingAll ? 'Génération…' : 'PDF du groupe' }}
               </span>
             </button>
 
             <!-- Fermer -->
             <button type="button" class="btn btn-outline-light btn-sm"
-                    (click)="close()">
+                    (click)="close()" [disabled]="downloadingAll">
               <i class="fas fa-times"></i>
             </button>
           </div>
         </div>
 
+        <div class="px-3 py-2 bg-light border-bottom">
+          <div class="btn-group" role="group" aria-label="Type de documents">
+            <button class="btn" [class.btn-primary]="documentKind === 'cima'" [class.btn-outline-primary]="documentKind !== 'cima'"
+              [disabled]="downloadingAll" (click)="selectKind('cima')">Attestations CIMA ({{ parentCertificates.length }})</button>
+            <button class="btn" [class.btn-primary]="documentKind === 'rose'" [class.btn-outline-primary]="documentKind !== 'rose'"
+              [disabled]="downloadingAll" (click)="selectKind('rose')">Cartes Roses ({{ roseCertificates.length }})</button>
+          </div>
+          <span *ngIf="downloadingAll" class="ml-3" role="status">Préparation : {{ batchProgress }} / {{ certs.length }} documents</span>
+          <div *ngIf="batchError" class="alert alert-danger mt-2 mb-0" role="alert">{{ batchError }}</div>
+          <p *ngIf="!certs.length" class="mb-0 mt-2">Aucun document dans ce groupe.</p>
+        </div>
         <!-- ── BODY ───────────────────────────────────────────── -->
         <div class="modal-body preview-body p-0">
           <div class="preview-layout">
@@ -74,7 +86,7 @@
             <!-- ━━ PANNEAU GAUCHE : thumbnails ━━━━━━━━━━━━━━━━ -->
             <div class="thumb-panel">
               <div class="thumb-panel-header">
-                <i class="fas fa-th-large mr-1"></i>Attestations
+                <i class="fas fa-th-large mr-1"></i>{{ groupLabel }}
               </div>
               <div class="thumb-list">
                 <div *ngFor="let cert of certs; let i = index"
@@ -83,14 +95,15 @@
                      (click)="goTo(i)">
                   <!-- Miniature image -->
                   <div class="thumb-img-wrap">
-                    <img [src]="getImageSrc(cert)"
+                    <img loading="lazy" [src]="getImageSrc(cert)"
                          [alt]="cert.reference"
                          (error)="onImageError(cert.reference)"
-                         *ngIf="!imageErrors[cert.reference]" />
+                         *ngIf="!imageErrors[cert.reference] && !pdfUrls[cert.reference]" />
                     <div class="thumb-error" *ngIf="imageErrors[cert.reference]">
                       <i class="fas fa-image-slash"></i>
                     </div>
                   </div>
+                  <span *ngIf="pdfUrls[cert.reference]" class="text-primary"><i class="fas fa-file-pdf"></i> PDF</span>
                   <!-- Infos sous la miniature -->
                   <div class="thumb-info">
                     <div class="thumb-ref">{{ cert.reference }}</div>
@@ -129,13 +142,14 @@
                 </button>
               </div>
 
+              <iframe *ngIf="pdfUrls[activeCert.reference]" [src]="pdfUrls[activeCert.reference]" title="Document PDF" style="width:100%;height:60vh;border:0"></iframe>
               <!-- Image principale -->
               <div class="viewer-img-wrap">
                 <img [src]="getImageSrc(activeCert)"
                      [alt]="activeCert.reference"
                      class="viewer-img"
                      (error)="onImageError(activeCert.reference)"
-                     *ngIf="!imageErrors[activeCert.reference]" />
+                     *ngIf="!imageErrors[activeCert.reference] && !pdfUrls[activeCert.reference]" />
                 <div class="viewer-error" *ngIf="imageErrors[activeCert.reference]">
                   <i class="fas fa-exclamation-triangle fa-3x text-warning mb-2"></i>
                   <p class="text-muted">Impossible de charger cette attestation</p>
@@ -202,7 +216,7 @@
                   </div>
                   <div class="info-row">
                     <span class="info-label">État</span>
-                    <span class="badge badge-success badge-sm">{{ activeCert.state }}</span>
+                    <span class="badge badge-success badge-sm">{{ stateLabel(activeCert) }}</span>
                   </div>
                   <div class="info-row" *ngIf="activeCert.printed_at">
                     <span class="info-label">Imprimé</span>
@@ -237,7 +251,7 @@
               <!-- Boutons d'action pour CE certificat -->
               <div class="action-group">
                 <button class="btn btn-primary btn-block mb-2"
-                        (click)="printSingle(activeCert)"
+                        (click)="printSingle(activeCert)" [disabled]="downloadingAll"
                         title="Ouvre l'imprimante pour cette attestation">
                   <i class="fas fa-print mr-2"></i>
                   Imprimer cette attestation
@@ -262,7 +276,7 @@
         <div class="modal-footer preview-footer">
           <small class="text-muted mr-auto">
             <i class="fas fa-info-circle mr-1"></i>
-            Les images s'impriment directement via l'imprimante système
+            L’impression ouvre un PDF unique du groupe sélectionné : utilisez la commande Imprimer du lecteur PDF.
           </small>
           <button type="button" class="btn btn-secondary btn-sm"
                   (click)="close()">

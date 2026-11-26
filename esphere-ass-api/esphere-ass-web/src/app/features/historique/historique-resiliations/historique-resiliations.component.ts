@@ -18,6 +18,11 @@ export class HistoriqueResiliationsComponent implements OnInit {
   isLoading = true;
   errorMsg  = '';
 
+  selectedCert:    any     = null;
+  showDetailModal  = false;
+  loadingDetail    = false;
+  detailError      = '';
+
   constructor(private certService: CertificateService) {}
 
   ngOnInit(): void {
@@ -35,4 +40,17 @@ export class HistoriqueResiliationsComponent implements OnInit {
       h.usernameExecutant?.toLowerCase().includes(q)
     );
   }
+
+  viewDetail(reference: string): void {
+    this.selectedCert    = null;
+    this.detailError     = '';
+    this.loadingDetail   = true;
+    this.showDetailModal = true;
+    this.certService.getCertificateInfo(reference).subscribe({
+      next: cert => { this.selectedCert = cert; this.loadingDetail = false; },
+      error: ()  => { this.detailError = 'Impossible de charger les détails.'; this.loadingDetail = false; }
+    });
+  }
+
+  closeDetail(): void { this.showDetailModal = false; this.selectedCert = null; }
 }

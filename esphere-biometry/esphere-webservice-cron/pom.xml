@@ -14,6 +14,10 @@
     <artifactId>esphere-webservice-cron</artifactId>
     <name>ESPHERE Webservice Cron</name>
 
+    <properties>
+        <cron.jar.name>esphere-webservice-cron</cron.jar.name>
+    </properties>
+
     <dependencies>
 
         <!-- Web MVC -->
@@ -109,7 +113,7 @@
     </dependencies>
 
     <build>
-        <finalName>esphere-webservice-cron</finalName>
+        <finalName>${cron.jar.name}</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

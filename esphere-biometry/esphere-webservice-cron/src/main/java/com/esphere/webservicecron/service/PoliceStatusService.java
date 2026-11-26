@@ -1,7 +1,6 @@
 package com.esphere.webservicecron.service;
 
 import com.esphere.webservicecron.dto.response.PoliceStatusResponse;
-import com.esphere.webservicecron.entity.Adherent;
 import com.esphere.webservicecron.repository.AdherentRepository;
 import com.esphere.webservicecron.repository.AyantDroitRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,21 +25,21 @@ public class PoliceStatusService {
     private final AdherentRepository adherentRepository;
     private final AyantDroitRepository ayantDroitRepository;
 
-    @Transactional
+    @Transactional(readOnly = true)
     public PoliceStatusResponse obtenirStatut(String police) {
-        Adherent unAdherent = adherentRepository.findFirstByPolice(police).orElse(null);
+        Periode periode = periodesRecentes(police).get(police);
 
         long adherentsActifs = adherentRepository.countByPoliceAndStatut(police, "1");
         long adherentsDesactives = adherentRepository.countByPoliceAndStatut(police, "-1");
         long ayantsDroitActifs = ayantDroitRepository.countByPoliceAndStatut(police, "1");
         long ayantsDroitDesactives = ayantDroitRepository.countByPoliceAndStatut(police, "-1");
 
-        if (unAdherent == null && adherentsActifs == 0 && adherentsDesactives == 0) {
+        if (periode == null && adherentsActifs == 0 && adherentsDesactives == 0) {
             return null;
         }
 
-        LocalDate dateEffet = unAdherent != null ? unAdherent.getEffetPolice() : null;
-        LocalDate dateEcheance = unAdherent != null ? unAdherent.getEcheancePolice() : null;
+        LocalDate dateEffet = periode != null ? periode.effet() : null;
+        LocalDate dateEcheance = periode != null ? periode.echeance() : null;
         LocalDate aujourdHui = LocalDate.now();
 
         Long nbJoursRestants = dateEcheance != null
@@ -52,11 +51,12 @@ public class PoliceStatusService {
 
         return PoliceStatusResponse.builder()
                 .police(police)
-                .souscripteur(unAdherent != null ? unAdherent.getSouscripteur() : null)
+                .souscripteur(periode != null ? periode.souscripteur() : null)
                 .dateEffet(dateEffet)
                 .dateEcheance(dateEcheance)
                 .nbJoursRestants(nbJoursRestants)
                 .statut(statut)
+                .bloquee(adherentRepository.countByPoliceAndBloque(police, true) > 0)
                 .nbAdherentsActifs(adherentsActifs)
                 .nbAdherentsDesactives(adherentsDesactives)
                 .nbAyantsDroitActifs(ayantsDroitActifs)
@@ -72,7 +72,7 @@ public class PoliceStatusService {
      * par police) afin d'éviter d'épuiser le pool de connexions quand le
      * nombre de polices distinctes est important.
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public List<PoliceStatusResponse> obtenirToutesLesPolices() {
         LocalDate aujourdHui = LocalDate.now();
 
@@ -95,11 +95,12 @@ public class PoliceStatusService {
         }
 
         List<PoliceStatusResponse> resultat = new java.util.ArrayList<>();
-        for (Object[] ligne : adherentRepository.findInfoRepresentativeParPolice()) {
-            String police = (String) ligne[0];
-            String souscripteur = (String) ligne[1];
-            LocalDate dateEffet = (LocalDate) ligne[2];
-            LocalDate dateEcheance = (LocalDate) ligne[3];
+        for (var entree : periodesRecentes(null).entrySet()) {
+            String police = entree.getKey();
+            Periode periode = entree.getValue();
+            String souscripteur = periode.souscripteur();
+            LocalDate dateEffet = periode.effet();
+            LocalDate dateEcheance = periode.echeance();
 
             Long nbJoursRestants = dateEcheance != null
                     ? ChronoUnit.DAYS.between(aujourdHui, dateEcheance)
@@ -129,5 +130,26 @@ public class PoliceStatusService {
                         .thenComparing(PoliceStatusResponse::getNbJoursRestants,
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public LocalDate obtenirEcheancePolice(String police) {
+        if (police == null || police.isBlank()) return null;
+        Periode periode = periodesRecentes(police).get(police);
+        return periode == null ? null : periode.echeance();
+    }
+
+    private record Periode(String souscripteur, LocalDate effet, LocalDate echeance) {}
+
+    private Map<String, Periode> periodesRecentes(String police) {
+        Comparator<LocalDate> dates = Comparator.nullsFirst(Comparator.naturalOrder());
+        Comparator<Periode> ordre = Comparator.comparing(Periode::echeance, dates)
+                .thenComparing(Periode::effet, dates);
+        Map<String, Periode> periodes = new HashMap<>();
+        for (Object[] ligne : adherentRepository.trouverPeriodesPolice(police)) {
+            Periode periode = new Periode((String) ligne[1], (LocalDate) ligne[2], (LocalDate) ligne[3]);
+            periodes.merge((String) ligne[0], periode, (a, b) -> ordre.compare(a, b) >= 0 ? a : b);
+        }
+        return periodes;
     }
 }

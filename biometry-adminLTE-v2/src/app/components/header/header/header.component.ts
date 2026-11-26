@@ -6,6 +6,7 @@ import { Subject, interval } from 'rxjs';
 import { takeUntil, switchMap, startWith, catchError } from 'rxjs/operators';
 import { of } from 'rxjs';
 import { AuthService } from '../../../auth/auth.service';
+import { NavigationTraceService } from '../../../services/navigation-trace.service';
 import { User } from '../../../models/user';
 import { TokenTimerService, TokenStatus } from '../../../services/token-timer.service';
 import { DashboardService } from '../../../services/dashboard.service';
@@ -39,7 +40,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private readonly REFRESH_MS = 120_000;
 
   constructor(
-    private renderer: Renderer2,
+    public navigationTrace: NavigationTraceService, private renderer: Renderer2,
     private router: Router,
     private elementRef: ElementRef,
     private authService: AuthService,

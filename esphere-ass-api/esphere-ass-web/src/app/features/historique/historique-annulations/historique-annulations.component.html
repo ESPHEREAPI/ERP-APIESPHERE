@@ -1,4 +1,4 @@
-<div class="content-wrapper">
+
   <section class="content-header">
     <div class="container-fluid">
       <h1><i class="fas fa-times-circle text-danger mr-2"></i>{{ 'HISTORIQUE.ANNULATION_TITLE' | translate }}</h1>
@@ -37,9 +37,18 @@
             </thead>
             <tbody>
               <tr *ngFor="let h of filtered">
-                <td><span class="badge badge-danger">{{ h.certificateReference }}</span></td>
+                <td>
+                  <span class="badge badge-danger" style="cursor:pointer"
+                        (click)="viewDetail(h.certificateReference)"
+                        title="Voir les détails">
+                    {{ h.certificateReference }}
+                    <i class="fas fa-eye ml-1" style="font-size:10px"></i>
+                  </span>
+                </td>
                 <td>{{ h.motifLibelle }}</td>
-                <td>{{ h.usernameExecutant }}</td>
+                <td>
+                  <span [title]="h.usernameExecutant">{{ h.nomExecutant || h.usernameExecutant }}</span>
+                </td>
                 <td>{{ h.profilExecutant }}</td>
                 <td>{{ h.dateAction | date:'dd/MM/yyyy HH:mm' }}</td>
               </tr>
@@ -55,4 +64,66 @@
       </div>
     </div>
   </section>
-</div>
+
+  <!-- ── Modal détail attestation ─────────────────────────────────────────── -->
+  <div *ngIf="showDetailModal" class="modal fade show d-block" tabindex="-1"
+       style="background:rgba(0,0,0,0.5)" (click)="closeDetail()">
+    <div class="modal-dialog modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal-content">
+        <div class="modal-header bg-danger">
+          <h5 class="modal-title text-white">
+            <i class="fas fa-times-circle mr-2"></i>Détails de l'attestation
+          </h5>
+          <button type="button" class="close text-white" (click)="closeDetail()">
+            <span>&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div *ngIf="loadingDetail" class="text-center p-4">
+            <i class="fas fa-spinner fa-spin fa-2x text-danger"></i>
+          </div>
+          <div *ngIf="detailError" class="alert alert-danger">{{ detailError }}</div>
+          <div *ngIf="selectedCert && !loadingDetail">
+            <div class="row">
+              <div class="col-md-6">
+                <table class="table table-sm table-borderless">
+                  <tbody>
+                    <tr><th style="width:45%">Référence</th><td><span class="badge badge-danger">{{ selectedCert.reference }}</span></td></tr>
+                    <tr><th>N° Police</th><td>{{ selectedCert.policeNumber || '—' }}</td></tr>
+                    <tr><th>Immatriculation</th><td><span class="badge badge-info">{{ selectedCert.licencePlate || '—' }}</span></td></tr>
+                    <tr><th>N° Châssis</th><td>{{ selectedCert.chassisNumber || '—' }}</td></tr>
+                    <tr><th>État</th><td>
+                      <span class="badge"
+                            [class.badge-success]="selectedCert.stateName === 'active' || selectedCert.stateName === 'issued'"
+                            [class.badge-warning]="selectedCert.stateName === 'suspended'"
+                            [class.badge-danger]="selectedCert.stateName === 'cancelled'"
+                            [class.badge-dark]="selectedCert.stateName === 'terminated'">
+                        {{ selectedCert.stateLabel || selectedCert.stateName }}
+                      </span>
+                    </td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="col-md-6">
+                <table class="table table-sm table-borderless">
+                  <tbody>
+                    <tr><th style="width:45%">Assuré</th><td>{{ selectedCert.insuredName || '—' }}</td></tr>
+                    <tr><th>Téléphone</th><td>{{ selectedCert.insuredPhone || '—' }}</td></tr>
+                    <tr><th>Type</th><td>{{ selectedCert.certTypeName || '—' }}</td></tr>
+                    <tr><th>Variante</th><td>{{ selectedCert.certVariantName || '—' }}</td></tr>
+                    <tr><th>Validité</th><td>{{ selectedCert.startsAt }} → {{ selectedCert.endsAt }}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" (click)="closeDetail()">
+            <i class="fas fa-times mr-1"></i>Fermer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+

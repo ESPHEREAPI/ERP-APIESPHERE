@@ -1,3 +1,4 @@
+import { ProductionRequest } from '../model/ProductionRequest';
 // ╔══════════════════════════════════════════════════════════════╗
 // ║  certificate.service.ts                                      ║
 // ║  src/app/certificates/certificate.service.ts                 ║
@@ -32,6 +33,18 @@ export class CertificateService {
   // Créer une production → Spring Boot → API eattestation.cm
   // Appelée par : CertificateFormComponent.onSubmit()
   // ════════════════════════════════════════════════════════════════
+  quoteTrailerRc(production: ProductionRequest): Observable<{
+    rc_total: number; rc_without_trailer: number; rc_trailer: number; tariff_row: number;
+  }> {
+    return this.http.post<any>(`${this.apiUrl}/trailer-rc/quote`, production)
+      .pipe(catchError(err => throwError(() => err.error || err)));
+  }
+
+  prepareCertificateRequest(request: InsuranceCertificateRequest): Observable<InsuranceCertificateRequest> {
+    return this.http.post<InsuranceCertificateRequest>(`${this.apiUrl}/prepare`, request)
+      .pipe(catchError(err => throwError(() => err.error || err)));
+  }
+
   createCertificate(request: InsuranceCertificateRequest): Observable<ApiResponse<ProductionData>> {
     console.log(request)
     const username=this.authService.getUserFromStorage()?.userapiasac;
@@ -83,13 +96,14 @@ export class CertificateService {
   // ════════════════════════════════════════════════════════════════
   downloadPdf(reference: string): Observable<Blob> {
      // ✅ Évite d'appeler /certificates/undefined/download
+     console.log("reference",reference)
   if (!reference) {
     return throwError(() => new Error('ID certificat invalide'));
   }
     return this.http
       .get(`${this.apiUrl}/ref/${reference}/download`, {
         responseType: 'blob',                      // binaire PDF
-        headers: { Accept: 'application/pdf' }
+        headers: { Accept: 'application/pdf, image/jpeg, image/png, application/json' }
       })
       .pipe(
         catchError((err: HttpErrorResponse) =>
@@ -106,7 +120,7 @@ export class CertificateService {
     return this.http
       .get(`${this.apiUrl}/${id}/download`, {
         responseType: 'blob',                      // binaire PDF
-        headers: { Accept: 'application/pdf' }
+        headers: { Accept: 'application/pdf, image/jpeg, image/png, application/json' }
       })
       .pipe(
         catchError((err: HttpErrorResponse) =>
@@ -135,133 +149,64 @@ export class CertificateService {
   // Les attestations sont stockées en JPEG/PNG côté serveur.
   // pdf-lib les embed dans un vrai PDF téléchargeable.
   // ════════════════════════════════════════════════════════════════
-  async downloadSingleCertAsPdf(
-    downloadLink: string,
-    reference: string
-  ): Promise<void> {
-    if (!downloadLink && !reference) throw new Error('Lien de téléchargement manquant');
-
-    let arrayBuffer: ArrayBuffer;
-
-    try {
-      const response = await fetch(downloadLink);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      arrayBuffer = await response.arrayBuffer();
-    } catch {
-      // Fallback : récupérer les bytes depuis le backend (Oracle BLOB)
-      const blob = await this.downloadPdf(reference).toPromise();
-      if (!blob) throw new Error(`PDF introuvable pour ${reference}`);
-      const buf = await blob.arrayBuffer();
-      const b = new Uint8Array(buf);
-      if ((b[0] === 0xFF && b[1] === 0xD8) || (b[0] === 0x89 && b[1] === 0x50)) {
-        // Bytes JPEG ou PNG stockés en BLOB → conversion en vrai PDF
-        const fallbackPdf = await PDFDocument.create();
-        const img = b[0] === 0xFF ? await fallbackPdf.embedJpg(buf) : await fallbackPdf.embedPng(buf);
-        const { width, height } = img.scale(1);
-        const p = fallbackPdf.addPage([width, height]);
-        p.drawImage(img, { x: 0, y: 0, width, height });
-        const pdfBytes2 = await fallbackPdf.save();
-        this.triggerDownload(new Blob([pdfBytes2], { type: 'application/pdf' }), `attestation-${reference}.pdf`);
-      } else {
-        this.triggerDownload(blob, `attestation-${reference}.pdf`);
-      }
-      return;
-    }
-
-    const bytes = new Uint8Array(arrayBuffer);
-    const pdf   = await PDFDocument.create();
-
-    let image;
-    if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
-      image = await pdf.embedJpg(arrayBuffer);
-    } else if (bytes[0] === 0x89 && bytes[1] === 0x50) {
-      image = await pdf.embedPng(arrayBuffer);
-    } else {
-      throw new Error(`Format d'image non supporté pour ${reference}`);
-    }
-
-    const { width, height } = image.scale(1);
-    const page = pdf.addPage([width, height]);
-    page.drawImage(image, { x: 0, y: 0, width, height });
-
-    const pdfBytes = await pdf.save();
-    this.triggerDownload(
-      new Blob([pdfBytes], { type: 'application/pdf' }),
-      `attestation-${reference}.pdf`
-    );
+  async downloadSingleCertAsPdf(downloadLink: string, reference: string): Promise<void> {
+    const blob = await this.buildCertificatesPdf([{download_link: downloadLink, reference}]);
+    this.triggerDownload(blob, 'attestation-' + reference + '.pdf');
   }
 
   // ════════════════════════════════════════════════════════════════
   // MÉTHODE 6 — Fusionne TOUTES les images d'une production → 1 PDF
   // ════════════════════════════════════════════════════════════════
-  async downloadProductionAsPdf(
+  async buildCertificatesPdf(
     certs: { download_link: string; reference: string }[],
-    productionRef: string
-  ): Promise<void> {
-    if (!certs.length) throw new Error('Aucun certificat à télécharger');
-
-    const mergedPdf = await PDFDocument.create();
-    let   added     = 0;
-
-    for (const cert of certs) {
-      try {
-        let arrayBuffer: ArrayBuffer;
-
+    onProgress: (completed: number) => void = () => {}
+  ): Promise<Blob> {
+    if (!certs.length) throw new Error('Aucun document dans ce groupe.');
+    const pdf = await PDFDocument.create();
+    let completed = 0;
+    // Quatre téléchargements à la fois, ordre conservé et mémoire bornée par lot.
+    for (let start = 0; start < certs.length; start += 4) {
+      const batch = certs.slice(start, start + 4);
+      const buffers = await Promise.all(batch.map(async cert => {
         try {
-          const response = await fetch(cert.download_link);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          arrayBuffer = await response.arrayBuffer();
+          const blob = await this.downloadPdf(cert.reference).toPromise();
+          if (!blob) throw new Error('Document vide');
+          return await blob.arrayBuffer();
         } catch {
-          // Fallback : récupérer les bytes depuis le backend (Oracle BLOB)
-          try {
-            const blob = await this.downloadPdf(cert.reference).toPromise();
-            if (!blob) { console.warn(`PDF introuvable pour ${cert.reference}`); continue; }
-            const buf = await blob.arrayBuffer();
-            const b = new Uint8Array(buf);
-            if ((b[0] === 0xFF && b[1] === 0xD8) || (b[0] === 0x89 && b[1] === 0x50)) {
-              const img = b[0] === 0xFF ? await mergedPdf.embedJpg(buf) : await mergedPdf.embedPng(buf);
-              const { width, height } = img.scale(1);
-              const page = mergedPdf.addPage([width, height]);
-              page.drawImage(img, { x: 0, y: 0, width, height });
-              added++;
-            } else {
-              console.warn(`Format BLOB inconnu pour ${cert.reference} — ignoré`);
-            }
-          } catch (fallbackErr) {
-            console.error(`Fallback échoué pour ${cert.reference}:`, fallbackErr);
+          throw new Error('Document indisponible : ' + cert.reference + '. Le groupe complet n’a pas été généré ; réessayez.');
+        }
+      }));
+      for (let i = 0; i < buffers.length; i++) {
+        const buffer = buffers[i];
+        const bytes = new Uint8Array(buffer);
+        try {
+          if (bytes[0] === 0x25 && bytes[1] === 0x50) {
+            const source = await PDFDocument.load(buffer);
+            const pages = await pdf.copyPages(source, source.getPageIndices());
+            pages.forEach(page => pdf.addPage(page));
+          } else {
+            const image = bytes[0] === 0xFF && bytes[1] === 0xD8
+              ? await pdf.embedJpg(buffer)
+              : bytes[0] === 0x89 && bytes[1] === 0x50 ? await pdf.embedPng(buffer) : null;
+            if (!image) throw new Error('Format inconnu');
+            const { width, height } = image.scale(1);
+            const page = pdf.addPage([width, height]);
+            page.drawImage(image, { x: 0, y: 0, width, height });
           }
-          continue;
+        } catch {
+          throw new Error('Document illisible : ' + batch[i].reference + '. Aucun groupe incomplet ne sera imprimé.');
         }
-
-        const bytes = new Uint8Array(arrayBuffer);
-
-        let image;
-        if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
-          image = await mergedPdf.embedJpg(arrayBuffer);
-        } else if (bytes[0] === 0x89 && bytes[1] === 0x50) {
-          image = await mergedPdf.embedPng(arrayBuffer);
-        } else {
-          console.warn(`Format inconnu — ${cert.reference} ignoré`);
-          continue;
-        }
-
-        const { width, height } = image.scale(1);
-        const page = mergedPdf.addPage([width, height]);
-        page.drawImage(image, { x: 0, y: 0, width, height });
-        added++;
-      } catch (err) {
-        console.error(`Erreur pour ${cert.reference}:`, err);
+        onProgress(++completed);
       }
     }
+    return new Blob([await pdf.save()], { type: 'application/pdf' });
+  }
 
-    if (added === 0) throw new Error('Aucune attestation valide à générer');
-
-    const pdfBytes = await mergedPdf.save();
-    const date     = new Date().toISOString().split('T')[0];
-    this.triggerDownload(
-      new Blob([pdfBytes], { type: 'application/pdf' }),
-      `attestations-${productionRef}-${date}.pdf`
-    );
+  async downloadProductionAsPdf(
+    certs: { download_link: string; reference: string }[], productionRef: string
+  ): Promise<void> {
+    const blob = await this.buildCertificatesPdf(certs);
+    this.triggerDownload(blob, 'attestations-' + productionRef + '.pdf');
   }
 
   /* * Vérifie si un numéro de police existe en base Oracle.

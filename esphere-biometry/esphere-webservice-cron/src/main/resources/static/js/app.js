@@ -85,14 +85,130 @@ function afficherResultat(label, payload) {
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+async function demanderReAuthentification(label) {
+    return new Promise(resolve => {
+        const id = 'modal-auth-' + Date.now();
+        const el = document.createElement('div');
+        el.className = 'modal fade';
+        el.id = id;
+        el.setAttribute('tabindex', '-1');
+        el.setAttribute('data-bs-backdrop', 'static');
+        el.innerHTML =
+            '<div class="modal-dialog modal-dialog-centered">' +
+            '  <div class="modal-content">' +
+            '    <div class="modal-header border-0">' +
+            '      <h5 class="modal-title fw-bold"><i class="bi bi-shield-lock me-2 text-danger"></i>Action critique — Authentification requise</h5>' +
+            '    </div>' +
+            '    <div class="modal-body">' +
+            '      <p class="text-muted small mb-3">Pour confirmer <strong>' + escapeHtml(label) + '</strong>, saisissez vos identifiants administrateur.</p>' +
+            '      <div id="' + id + '-erreur" class="alert alert-danger d-none mb-3"></div>' +
+            '      <div class="mb-3"><label class="form-label fw-semibold">Login</label>' +
+            '        <input type="text" class="form-control" id="' + id + '-login" autocomplete="username" placeholder="Votre login"></div>' +
+            '      <div class="mb-2"><label class="form-label fw-semibold">Mot de passe</label>' +
+            '        <input type="password" class="form-control" id="' + id + '-mdp" autocomplete="current-password" placeholder="Votre mot de passe"></div>' +
+            '    </div>' +
+            '    <div class="modal-footer border-0">' +
+            '      <button type="button" class="btn btn-secondary" id="' + id + '-non">Annuler</button>' +
+            '      <button type="button" class="btn btn-danger" id="' + id + '-oui"><i class="bi bi-check-circle me-1"></i>Confirmer</button>' +
+            '    </div>' +
+            '  </div>' +
+            '</div>';
+        document.body.appendChild(el);
+        const m = new bootstrap.Modal(el);
+
+        const btnOui = el.querySelector('#' + id + '-oui');
+        const btnNon = el.querySelector('#' + id + '-non');
+        const erreurEl = el.querySelector('#' + id + '-erreur');
+        const loginEl = el.querySelector('#' + id + '-login');
+        const mdpEl = el.querySelector('#' + id + '-mdp');
+
+        btnNon.addEventListener('click', () => { m.hide(); resolve(false); });
+        el.addEventListener('hidden.bs.modal', () => { el.remove(); });
+
+        btnOui.addEventListener('click', async () => {
+            const login = loginEl.value.trim();
+            const motDePasse = mdpEl.value;
+            if (!login || !motDePasse) {
+                erreurEl.textContent = 'Veuillez renseigner le login et le mot de passe.';
+                erreurEl.classList.remove('d-none');
+                return;
+            }
+            btnOui.disabled = true;
+            btnOui.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Vérification...';
+            erreurEl.classList.add('d-none');
+            try {
+                const rep = await fetch('/webservice/auth/verifier', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ login, motDePasse })
+                });
+                const data = await rep.json();
+                if (data.ok) {
+                    m.hide();
+                    resolve(true);
+                } else {
+                    erreurEl.textContent = data.message || 'Identifiants incorrects.';
+                    erreurEl.classList.remove('d-none');
+                    mdpEl.value = '';
+                    mdpEl.focus();
+                    btnOui.disabled = false;
+                    btnOui.innerHTML = '<i class="bi bi-check-circle me-1"></i>Confirmer';
+                }
+            } catch (e) {
+                erreurEl.textContent = 'Erreur réseau : ' + e.message;
+                erreurEl.classList.remove('d-none');
+                btnOui.disabled = false;
+                btnOui.innerHTML = '<i class="bi bi-check-circle me-1"></i>Confirmer';
+            }
+        });
+
+        // Soumettre avec Entrée depuis le champ mot de passe
+        mdpEl.addEventListener('keydown', e => { if (e.key === 'Enter') btnOui.click(); });
+
+        m.show();
+        setTimeout(() => loginEl.focus(), 400);
+    });
+}
+
 async function lancerTraitement(button) {
     const path = button.getAttribute('data-action-path');
     const inputId = button.getAttribute('data-action-input');
     const label = button.getAttribute('data-action-label') || path;
     const confirmMsg = button.getAttribute('data-action-confirm');
+    const requireAuth = button.getAttribute('data-action-auth') === 'true';
 
-    if (confirmMsg && !window.confirm(confirmMsg)) {
-        return;
+    if (confirmMsg) {
+        const ok = await new Promise(resolve => {
+            const id = 'modal-confirm-' + Date.now();
+            const el = document.createElement('div');
+            el.className = 'modal fade';
+            el.id = id;
+            el.setAttribute('tabindex', '-1');
+            el.setAttribute('data-bs-backdrop', 'static');
+            el.innerHTML =
+                '<div class="modal-dialog modal-dialog-centered">' +
+                '  <div class="modal-content">' +
+                '    <div class="modal-header border-0"><h5 class="modal-title fw-bold">Confirmation</h5></div>' +
+                '    <div class="modal-body">' + escapeHtml(confirmMsg) + '</div>' +
+                '    <div class="modal-footer border-0">' +
+                '      <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="' + id + '-non">Annuler</button>' +
+                '      <button type="button" class="btn btn-danger" data-bs-dismiss="modal" id="' + id + '-oui">Confirmer</button>' +
+                '    </div>' +
+                '  </div>' +
+                '</div>';
+            document.body.appendChild(el);
+            const m = new bootstrap.Modal(el);
+            el.querySelector('#' + id + '-oui').addEventListener('click', () => resolve(true));
+            el.querySelector('#' + id + '-non').addEventListener('click', () => resolve(false));
+            el.addEventListener('hidden.bs.modal', () => { el.remove(); });
+            m.show();
+        });
+        if (!ok) return;
+    }
+
+    if (requireAuth) {
+        const ok = await demanderReAuthentification(label);
+        if (!ok) return;
     }
 
     let url = path;

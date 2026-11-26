@@ -1,4 +1,5 @@
 {
+"diagnostic_navigation": "Exporter le diagnostic", "diagnostic_navigation_help": "Trace locale des 400 derniers événements depuis le chargement. Sans données personnelles. Exporter avant de recharger la page.",
   "internaute": "Internaute",
   "menu": "Menu",
   "parametre": "Parametre",

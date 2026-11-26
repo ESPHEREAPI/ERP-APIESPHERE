@@ -1,7 +1,6 @@
 import { Component, OnInit } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { LangueService } from './services/langue.service';
-import { SessionManagerService } from './services/session-manager-service.';
 import { NetworkService } from './services/network.service';
 
 @Component({
@@ -14,7 +13,7 @@ import { NetworkService } from './services/network.service';
 
 export class AppComponent implements OnInit{
   title = 'biometry-adminLTE-v2';
-   constructor(private languageService: LangueService,sessionManagerService:SessionManagerService,private networkService: NetworkService ){
+   constructor(private languageService: LangueService,private networkService: NetworkService ){
 
   }
 

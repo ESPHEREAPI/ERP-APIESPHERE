@@ -45,6 +45,7 @@ public class HistoriqueSynchronisationService {
 
     private final SynchronisationService synchronisationService;
     private final WebserviceSyncHistoryRepository historyRepository;
+    private final SuiviPolicesService suiviPolices;
 
     public SyncReportResponse executerImportAdherents(String police, String declencheur) {
         return tracer(TYPE_ADHERENT, declencheur, police,
@@ -87,21 +88,22 @@ public class HistoriqueSynchronisationService {
         log.info("[{}] Fin de la sequence complete de synchronisation", declencheur);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public PageResponse<HistoriqueSyncResponse> rechercherHistorique(
             String type, LocalDateTime debut, LocalDateTime fin, Pageable pageable) {
+        return rechercherHistorique(type, null, null, debut, fin, pageable);
+    }
 
-        Page<WebserviceSyncHistory> page;
-        if (type != null && debut != null && fin != null) {
-            page = historyRepository.findByTypeSynchronisationAndDateDebutBetweenOrderByDateDebutDesc(
-                    type, debut, fin, pageable);
-        } else if (type != null) {
-            page = historyRepository.findByTypeSynchronisationOrderByDateDebutDesc(type, pageable);
-        } else if (debut != null && fin != null) {
-            page = historyRepository.findByDateDebutBetweenOrderByDateDebutDesc(debut, fin, pageable);
-        } else {
-            page = historyRepository.findAllByOrderByDateDebutDesc(pageable);
-        }
+    @Transactional(readOnly = true)
+    public PageResponse<HistoriqueSyncResponse> rechercherHistorique(
+            String type, String declencheur, String police,
+            LocalDateTime debut, LocalDateTime fin, Pageable pageable) {
+
+        if (debut != null && fin == null) fin = LocalDateTime.now();
+        if (fin != null && debut == null) debut = LocalDateTime.of(2000, 1, 1, 0, 0);
+
+        Page<WebserviceSyncHistory> page = historyRepository.rechercherAvecFiltres(
+                type, declencheur, police, debut, fin, pageable);
         return PageResponse.from(page.map(this::toResponse));
     }
 
@@ -162,11 +164,15 @@ public class HistoriqueSynchronisationService {
         historique = historyRepository.save(historique);
 
         try {
+            suiviPolices.commencer(filtre, TYPE_DESACTIVATION_AYANT_DROIT.equals(type));
             SyncReportResponse rapport = action.apply(historique);
 
             historique.setDateFin(LocalDateTime.now());
             historique.setNbTraites(rapport.getNbTraites());
             historique.setNbEchecs(rapport.getNbEchecs());
+            historique.setNbCreations(!type.startsWith("DESACTIVATION_") ? rapport.getNbCreations() : null);
+            historique.setNbMisAJour(!TYPE_DESACTIVATION_AYANT_DROIT.equals(type) ? rapport.getNbMisAJour() : null);
+            historique.setNbDesactives(type.startsWith("DESACTIVATION_") ? rapport.getNbDesactives() : null);
             historique.setStatut(rapport.getNbEchecs() > 0 ? "PARTIEL" : "SUCCES");
             if (rapport.getLignesEnEchec() != null && !rapport.getLignesEnEchec().isEmpty()) {
                 String details = String.join("\n", rapport.getLignesEnEchec());
@@ -175,22 +181,38 @@ public class HistoriqueSynchronisationService {
                 }
                 historique.setDetailsEchecs(details);
             }
+            if (rapport.getLignesTraitees() != null && !rapport.getLignesTraitees().isEmpty()) {
+                String details = String.join("\n", rapport.getLignesTraitees());
+                if (details.length() > MAX_DETAILS_ECHECS_LENGTH) {
+                    details = details.substring(0, MAX_DETAILS_ECHECS_LENGTH) + "... (tronque)";
+                }
+                historique.setDetailsTraites(details);
+            }
             historyRepository.save(historique);
+            suiviPolices.terminer(historique.getId(), rapport.getNbEchecs() == 0);
 
-            log.info("[{}] {} termine en {} ms - traites={} echecs={}",
+            log.info("[{}] {} termine en {} ms - traites={} creations={} maj={} desactives={} echecs={}",
                     declencheur, type,
                     Duration.between(historique.getDateDebut(), historique.getDateFin()).toMillis(),
-                    rapport.getNbTraites(), rapport.getNbEchecs());
+                    rapport.getNbTraites(), rapport.getNbCreations(), rapport.getNbMisAJour(),
+                    rapport.getNbDesactives(), rapport.getNbEchecs());
 
             return rapport;
 
         } catch (Exception e) {
             log.error("[{}] {} a echoue : {}", declencheur, type, e.getMessage(), e);
+            try {
+                suiviPolices.terminer(historique.getId(), false);
+            } catch (Exception traceErreur) {
+                e.addSuppressed(traceErreur);
+            }
             historique.setDateFin(LocalDateTime.now());
             historique.setStatut("ECHEC");
             historique.setMessageErreur(e.getMessage());
             historyRepository.save(historique);
             throw e;
+        } finally {
+            suiviPolices.nettoyer();
         }
     }
 
@@ -210,7 +232,11 @@ public class HistoriqueSynchronisationService {
                 .statut(h.getStatut())
                 .nbTraites(h.getNbTraites())
                 .nbEchecs(h.getNbEchecs())
+                .nbCreations(h.getNbCreations())
+                .nbMisAJour(h.getNbMisAJour())
+                .nbDesactives(h.getNbDesactives())
                 .detailsEchecs(h.getDetailsEchecs())
+                .detailsTraites(h.getDetailsTraites())
                 .messageErreur(h.getMessageErreur())
                 .build();
     }

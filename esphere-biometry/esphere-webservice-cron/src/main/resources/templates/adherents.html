@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:replace="~{fragments/layout :: layout(titre='Adherents', contenu=~{::section})}">
+<section>
+
+    <div class="d-flex align-items-center gap-2 mb-4">
+        <h1 class="h3 fw-bold mb-0"><i class="bi bi-people me-2"></i>Adherents par police</h1>
+    </div>
+
+    <!-- Formulaire de filtre -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body">
+            <form method="get" th:action="@{/webservice/dashboard/adherents}" class="row g-3 align-items-end">
+
+                <!-- Police -->
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold" for="champPolice">Police <span class="text-danger">*</span></label>
+                    <input id="champPolice" type="text" name="police" class="form-control"
+                           list="policesList" placeholder="Saisir ou choisir une police..."
+                           autocomplete="off" required th:value="${policeSelectionnee}">
+                    <datalist id="policesList">
+                        <option th:each="p : ${listePolices}" th:value="${p}"></option>
+                    </datalist>
+                    <div class="form-text text-muted">Tapez pour filtrer la liste</div>
+                </div>
+
+                <!-- Statut -->
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-semibold">Statut</label>
+                    <select name="statut" class="form-select">
+                        <option value="">Tous</option>
+                        <option value="1"  th:selected="${statutSelectionne == '1'}">Actif</option>
+                        <option value="-1" th:selected="${statutSelectionne == '-1'}">Inactif</option>
+                    </select>
+                </div>
+
+                <!-- Nom / Matricule -->
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-semibold">Nom / Matricule</label>
+                    <input type="text" name="recherche" class="form-control"
+                           placeholder="Rechercher..." th:value="${recherche}">
+                </div>
+
+                <!-- Taux min -->
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-semibold">Taux min (%)</label>
+                    <input type="number" name="tauxMin" class="form-control"
+                           placeholder="0" min="0" max="100" step="1" th:value="${tauxMin}">
+                </div>
+
+                <!-- Taux max -->
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-semibold">Taux max (%)</label>
+                    <input type="number" name="tauxMax" class="form-control"
+                           placeholder="100" min="0" max="100" step="1" th:value="${tauxMax}">
+                </div>
+
+                <!-- Bouton -->
+                <div class="col-12">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-search me-1"></i>Rechercher
+                    </button>
+                    <a th:href="@{/webservice/dashboard/adherents}" class="btn btn-outline-secondary ms-2">
+                        <i class="bi bi-x-circle me-1"></i>Reinitialiser
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Message si aucune police sélectionnée -->
+    <div th:if="${resultat == null}" class="alert alert-info">
+        <i class="bi bi-info-circle me-2"></i>Selectionnez une police pour afficher ses adherents.
+    </div>
+
+    <!-- Résultats -->
+    <div th:if="${resultat != null}" th:with="pageNum=${resultat.page}, totalP=${resultat.totalPages}">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="text-muted small">
+                <strong th:text="${resultat.totalElements}">0</strong> adherent(s) trouve(s)
+                <span th:if="${policeSelectionnee != null}"> — police <code th:text="${policeSelectionnee}"></code>
+                    · Souscripteur : <strong th:text="${souscripteurPolice != null ? souscripteurPolice : 'Non renseigné'}"></strong>
+                </span>
+            </span>
+            <span class="text-muted small"
+                  th:text="|Page ${pageNum + 1} / ${totalP}| ">Page 1 / 1</span>
+        </div>
+
+        <div th:if="${#lists.isEmpty(resultat.contenu)}" class="alert alert-warning">
+            <i class="bi bi-exclamation-triangle me-2"></i>Aucun adherent ne correspond aux criteres.
+        </div>
+
+        <div th:if="${!#lists.isEmpty(resultat.contenu)}" class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Nom</th>
+                            <th>Matricule</th>
+                            <th>Sexe</th>
+                            <th>Naissance</th>
+                            <th>Telephone</th>
+                            <th>Ville</th>
+                            <th class="text-center">Groupe</th>
+                            <th class="text-end">Taux (%)</th>
+                            <th class="text-center">Statut</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="a : ${resultat.contenu}"
+                            th:data-code="${a.codeAdherent}"
+                            style="cursor:pointer"
+                            title="Double-cliquer pour voir le detail"
+                            ondblclick="ouvrirDetail(this.dataset.code)">
+                            <td class="fw-semibold" th:text="${a.assurePrincipal}">-</td>
+                            <td><code th:text="${a.matricule}">-</code></td>
+                            <td th:text="${a.sexe}">-</td>
+                            <td th:text="${a.naissance != null ? #temporals.format(a.naissance, 'dd/MM/yyyy') : '-'}">-</td>
+                            <td th:text="${a.telephone}">-</td>
+                            <td th:text="${a.ville}">-</td>
+                            <td class="text-center" th:text="${a.groupe}">-</td>
+                            <td class="text-end" th:text="${a.taux != null ? a.taux + ' %' : '-'}">-</td>
+                            <td class="text-center">
+                                <span th:if="${a.statut == '1'}"  class="badge bg-success">Actif</span>
+                                <span th:if="${a.statut != '1'}" class="badge bg-secondary">Inactif</span>
+                            </td>
+                            <td onclick="event.stopPropagation()">
+                                <a th:href="@{/webservice/dashboard/adherents/{c}(c=${a.codeAdherent})}"
+                                   class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Pagination -->
+        <nav th:if="${totalP > 1}" class="mt-3">
+            <ul class="pagination pagination-sm justify-content-center mb-0">
+                <li class="page-item" th:classappend="${pageNum == 0} ? 'disabled'">
+                    <a class="page-link"
+                       th:href="@{/webservice/dashboard/adherents(police=${policeSelectionnee},statut=${statutSelectionne},recherche=${recherche},tauxMin=${tauxMin},tauxMax=${tauxMax},page=${pageNum - 1},size=25)}">
+                        &laquo;
+                    </a>
+                </li>
+                <li class="page-item disabled">
+                    <span class="page-link" th:text="|Page ${pageNum + 1} / ${totalP}| ">Page 1 / 1</span>
+                </li>
+                <li class="page-item" th:classappend="${resultat.dernierePage} ? 'disabled'">
+                    <a class="page-link"
+                       th:href="@{/webservice/dashboard/adherents(police=${policeSelectionnee},statut=${statutSelectionne},recherche=${recherche},tauxMin=${tauxMin},tauxMax=${tauxMax},page=${pageNum + 1},size=25)}">
+                        &raquo;
+                    </a>
+                </li>
+            </ul>
+        </nav>
+    </div>
+
+<!-- ══ Modale detail adherent ══════════════════════════════════════════ -->
+<div class="modal fade" id="modalDetail" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="modalNom">Chargement...</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="modalCorps">
+                <div class="text-center py-4">
+                    <div class="spinner-border text-primary" role="status"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <a id="modalLienFiche" href="#" class="btn btn-outline-primary btn-sm" target="_blank">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Ouvrir la fiche complete
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fermer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script th:inline="none">
+function ouvrirDetail(code) {
+    var modal = new bootstrap.Modal(document.getElementById('modalDetail'));
+    document.getElementById('modalNom').textContent = 'Chargement...';
+    document.getElementById('modalCorps').innerHTML =
+        '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></div>';
+    document.getElementById('modalLienFiche').href = '/webservice/dashboard/adherents/' + code;
+    modal.show();
+
+    fetch('/webservice/dashboard/adherents/' + code + '/json')
+        .then(function(r) { return r.json(); })
+        .then(function(d) { afficherDetail(d, code); })
+        .catch(function() {
+            document.getElementById('modalCorps').innerHTML =
+                '<div class="alert alert-danger">Erreur lors du chargement.</div>';
+        });
+}
+
+function afficherDetail(d, code) {
+    document.getElementById('modalNom').textContent = d.assurePrincipal || code;
+
+    var statut = d.statut === '1'
+        ? '<span class="badge bg-success ms-2">Actif</span>'
+        : '<span class="badge bg-secondary ms-2">Inactif</span>';
+
+    // ── Infos rapides ───────────────────────────────────────────
+    var infos = '<div class="row g-2 mb-4 small">'
+        + cell('Matricule',  d.matricule)
+        + cell('Police',     d.police)
+        + cell('Groupe',     d.groupe)
+        + cell('Taux AP',    d.taux != null ? d.taux + ' %' : '-')
+        + cell('Telephone',  d.telephone)
+        + cell('Ville',      d.ville)
+        + cell('Échéance de la police', d.echeancePoliceRecente ? fmtDate(d.echeancePoliceRecente) : 'Non renseignée')
+        + cell('Échéance enregistrée pour cet adhérent', d.echeancePolice ? fmtDate(d.echeancePolice) : '-')
+        + '</div>';
+
+    // ── Ayants droit ────────────────────────────────────────────
+    var nbAD = d.ayantsDroit ? d.ayantsDroit.length : 0;
+    var sectionAD = '<div class="card border-0 shadow-sm mb-3">'
+        + '<div class="card-header bg-white border-0 pt-2 pb-1">'
+        + '<h6 class="fw-semibold mb-0"><i class="bi bi-diagram-3 me-2"></i>Ayants droit'
+        + ' <span class="badge bg-primary ms-1">' + nbAD + '</span></h6></div>';
+
+    if (nbAD === 0) {
+        sectionAD += '<div class="card-body small text-muted">Aucun ayant droit enregistre.</div>';
+    } else {
+        sectionAD += '<div class="table-responsive"><table class="table table-sm align-middle mb-0">'
+            + '<thead class="table-light"><tr>'
+            + '<th>Nom</th><th>Lien</th><th>Sexe</th><th>Naissance</th><th>Telephone</th><th class="text-center">Statut</th>'
+            + '</tr></thead><tbody>';
+        d.ayantsDroit.forEach(function(a) {
+            var s = a.statut === '1'
+                ? '<span class="badge bg-success">Actif</span>'
+                : '<span class="badge bg-secondary">Inactif</span>';
+            sectionAD += '<tr>'
+                + '<td class="fw-semibold">' + esc(a.nom) + '</td>'
+                + '<td>' + esc(a.lienPare) + '</td>'
+                + '<td>' + esc(a.sexe) + '</td>'
+                + '<td>' + (a.naissance ? fmtDate(a.naissance) : '-') + '</td>'
+                + '<td>' + esc(a.telephone) + '</td>'
+                + '<td class="text-center">' + s + '</td>'
+                + '</tr>';
+        });
+        sectionAD += '</tbody></table></div>';
+    }
+    sectionAD += '</div>';
+
+    // ── Taux de prestation ───────────────────────────────────────
+    var nbT = d.tauxPrestation ? d.tauxPrestation.length : 0;
+    var sectionT = '<div class="card border-0 shadow-sm">'
+        + '<div class="card-header bg-white border-0 pt-2 pb-1">'
+        + '<h6 class="fw-semibold mb-0"><i class="bi bi-percent me-2"></i>Taux de prestation — Groupe '
+        + (d.groupe || '-')
+        + ' <span class="badge bg-info text-dark ms-1">' + nbT + '</span></h6></div>';
+
+    if (nbT === 0) {
+        sectionT += '<div class="card-body small text-muted">Aucun taux configure pour ce groupe.</div>';
+    } else {
+        sectionT += '<div class="table-responsive"><table class="table table-sm align-middle mb-0">'
+            + '<thead class="table-light"><tr>'
+            + '<th>Type de prestation</th><th>Code</th><th class="text-end">Taux (%)</th><th class="text-end">Plafond</th>'
+            + '</tr></thead><tbody>';
+        d.tauxPrestation.forEach(function(t) {
+            sectionT += '<tr>'
+                + '<td class="fw-semibold">' + esc(t.nomTypePrestation) + '</td>'
+                + '<td><code>' + esc(t.typePrestationId) + '</code></td>'
+                + '<td class="text-end fw-bold">' + (t.taux != null ? t.taux + ' %' : '-') + '</td>'
+                + '<td class="text-end text-muted">' + (t.plafond != null ? t.plafond : '-') + '</td>'
+                + '</tr>';
+        });
+        sectionT += '</tbody></table></div>';
+    }
+    sectionT += '</div>';
+
+    document.getElementById('modalCorps').innerHTML = infos + sectionAD + sectionT;
+}
+
+function cell(label, val) {
+    return '<div class="col-6 col-md-3"><span class="text-muted">' + label + ' : </span><strong>'
+        + esc(String(val != null ? val : '-')) + '</strong></div>';
+}
+function esc(v) {
+    if (v == null) return '-';
+    return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function fmtDate(s) {
+    // "1980-04-12" ou "1980-04-12T00:00:00"
+    if (!s) return '-';
+    var parts = String(s).substring(0,10).split('-');
+    return parts.length === 3 ? parts[2]+'/'+parts[1]+'/'+parts[0] : s;
+}
+</script>
+
+</section>
+</th:block>
+</body>
+</html>

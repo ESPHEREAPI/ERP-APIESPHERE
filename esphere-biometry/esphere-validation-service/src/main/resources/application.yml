@@ -24,3 +24,7 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+
+esphere:
+  jwt:
+    secret: ${JWT_SECRET:}

@@ -1,4 +1,5 @@
 {
+"diagnostic_navigation": "Export diagnostics", "diagnostic_navigation_help": "Local trace of the last 400 events since page load. No personal data. Export before reloading the page.",
   "backoffice": "Back office",
   "menu": "Menu",
   "voirplus": "SEE MORE",

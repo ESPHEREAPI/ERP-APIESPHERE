@@ -25,26 +25,42 @@
                 <p class="text-muted mb-0">
                     Declenchee par <strong th:text="${detail.declencheur}">MANUEL</strong>
                     le <span th:text="${#temporals.format(detail.dateDebut, 'dd/MM/yyyy HH:mm:ss')}">date</span>
-                    <span th:if="${detail.policeFiltre != null}"> avec le filtre <code th:text="${detail.policeFiltre}">police</code></span>
+                    <span th:if="${detail.policeFiltre != null}"> &mdash; Police : <code th:text="${detail.policeFiltre}">police</code></span>
                 </p>
             </div>
-            <span th:class="'badge fs-6 statut-' + ${detail.statut}" th:text="${detail.statut}">STATUT</span>
+            <div class="d-flex align-items-center gap-2">
+                <span th:class="'badge fs-6 statut-' + ${detail.statut}" th:text="${detail.statut}">STATUT</span>
+                <button class="btn btn-outline-secondary btn-sm no-print" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i>Imprimer / PDF
+                </button>
+            </div>
         </div>
 
+        <!-- En-tete visible uniquement a l'impression -->
+        <div class="print-only mb-4 border-bottom pb-3">
+            <h2 class="h5 fw-bold">ESPHERE Webservice Cron — Rapport d'execution</h2>
+            <p class="mb-1"><strong>Type :</strong> <span th:text="${detail.typeSynchronisation}"></span></p>
+            <p class="mb-1"><strong>Declencheur :</strong> <span th:text="${detail.declencheur}"></span></p>
+            <p class="mb-1" th:if="${detail.policeFiltre != null}"><strong>Police :</strong> <span th:text="${detail.policeFiltre}"></span></p>
+            <p class="mb-1"><strong>Date :</strong> <span th:text="${#temporals.format(detail.dateDebut, 'dd/MM/yyyy HH:mm:ss')}"></span></p>
+            <p class="mb-0"><strong>Statut :</strong> <span th:text="${detail.statut}"></span></p>
+        </div>
+
+        <!-- Compteurs principaux -->
         <div class="row g-3 mb-4">
             <div class="col-6 col-lg-3">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="stat-value" th:text="${detail.nbTraites != null ? detail.nbTraites : '-'}">0</div>
-                        <div class="stat-label">Lignes traitees</div>
+                        <div class="stat-label">Lignes examinées / traitées</div>
                     </div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
-                        <div class="stat-value" th:text="${detail.nbEchecs != null ? detail.nbEchecs : '-'}">0</div>
-                        <div class="stat-label">Lignes en echec</div>
+                        <div class="stat-value text-danger" th:text="${detail.nbEchecs != null ? detail.nbEchecs : '-'}">0</div>
+                        <div class="stat-label">Echecs</div>
                     </div>
                 </div>
             </div>
@@ -66,22 +82,75 @@
             </div>
         </div>
 
+        <!-- Breakdown creations / MAJ / desactivations -->
+        <div class="row g-3 mb-4"
+             th:with="desactivation=${#strings.startsWith(detail.typeSynchronisation, 'DESACTIVATION_')}">
+            <div class="col-12">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-header bg-white border-0 pt-3 pb-0">
+                        <h2 class="h6 fw-semibold mb-0"><i class="bi bi-bar-chart me-2"></i>Repartition des operations</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-4" th:unless="${desactivation}">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-success fs-6" th:text="${detail.nbCreations != null ? detail.nbCreations : 'Non enregistré'}">0</span>
+                                    <span class="text-muted">Créés</span>
+                                </div>
+                            </div>
+                            <div class="col-4" th:if="${detail.typeSynchronisation != 'DESACTIVATION_AYANT_DROIT'}">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-primary fs-6" th:text="${detail.nbMisAJour != null ? detail.nbMisAJour : 'Non enregistré'}">0</span>
+                                    <span class="text-muted" th:text="${desactivation ? 'Adhérents réactivés' : 'Mis à jour'}"></span>
+                                </div>
+                            </div>
+                            <div class="col-4" th:if="${desactivation}">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-secondary fs-6" th:text="${detail.nbDesactives != null ? detail.nbDesactives : 'Non enregistré'}">0</span>
+                                    <span class="text-muted" th:text="${detail.typeSynchronisation == 'DESACTIVATION_ADHERENT' ? 'Adhérents désactivés' : 'Ayants droit désactivés'}"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="alert alert-danger" th:if="${detail.messageErreur != null}">
             <i class="bi bi-x-octagon me-2"></i><strong>Erreur :</strong>
             <pre class="mb-0 mt-2 small" th:text="${detail.messageErreur}"></pre>
         </div>
 
-        <div class="card border-0 shadow-sm" th:if="${detail.detailsEchecs != null}">
+        <!-- Detail des echecs -->
+        <div class="card border-0 shadow-sm mb-3" th:if="${detail.detailsEchecs != null}">
             <div class="card-header bg-white border-0 pt-3">
-                <h2 class="h6 fw-semibold mb-0"><i class="bi bi-list-ul me-2"></i>Detail des lignes en echec</h2>
+                <h2 class="h6 fw-semibold mb-0 text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Lignes en echec</h2>
             </div>
             <div class="card-body">
                 <pre class="echec-detail mb-0" th:text="${detail.detailsEchecs}"></pre>
             </div>
         </div>
 
-        <div class="alert alert-success mt-3" th:if="${detail.statut == 'SUCCES' and detail.detailsEchecs == null}">
-            <i class="bi bi-check-circle me-2"></i>Aucune erreur sur cette execution.
+        <p class="small text-muted" th:if="${#strings.startsWith(detail.typeSynchronisation, 'DESACTIVATION_')}">
+            La date de début indique quand la liste source a été contrôlée. Une absence constatée ne donne pas la date exacte de retrait dans ORASS.
+            Les anciennes exécutions peuvent ne pas avoir de motif enregistré.
+        </p>
+        <!-- Detail des operations reussies -->
+        <div class="card border-0 shadow-sm mb-3" th:if="${detail.detailsTraites != null}">
+            <div class="card-header bg-white border-0 pt-3 d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-semibold mb-0 text-success"><i class="bi bi-check2-all me-2"></i>Detail des operations reussies</h2>
+                <span class="text-muted small">(limite a 20 000 caracteres)</span>
+            </div>
+            <div class="card-body">
+                <details open>
+                    <summary class="fw-semibold">Voir les lignes concernées et les motifs enregistrés</summary>
+                    <pre class="echec-detail mb-0 mt-2" style="max-height:400px;overflow-y:auto" th:text="${detail.detailsTraites}"></pre>
+                </details>
+            </div>
+        </div>
+
+        <div class="alert alert-success mt-3" th:if="${detail.statut == 'SUCCES' and detail.detailsEchecs == null and detail.detailsTraites == null}">
+            <i class="bi bi-check-circle me-2"></i>Aucune erreur sur cette exécution. Aucun détail par ligne enregistré.
         </div>
     </div>
 

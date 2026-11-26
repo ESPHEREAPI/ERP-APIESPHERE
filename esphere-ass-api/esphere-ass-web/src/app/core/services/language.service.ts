@@ -32,12 +32,10 @@ export class LanguageService {
     this.translate.use(lang);
   }
 
-  /** Résout la langue : stockée > navigateur > fr */
+  /** Résout la langue : stockée manuellement > fr par défaut (ignore navigateur) */
   private resolve(): AppLang {
     const stored = localStorage.getItem(STORAGE_KEY) as AppLang | null;
     if (stored && SUPPORTED.includes(stored)) return stored;
-
-    const browser = (navigator.language || '').slice(0, 2).toLowerCase() as AppLang;
-    return SUPPORTED.includes(browser) ? browser : 'fr';
+    return 'fr';
   }
 }

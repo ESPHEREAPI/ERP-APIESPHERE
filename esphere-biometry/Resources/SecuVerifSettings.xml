@@ -1,0 +1,6 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<Settings>
+  <Setting key="SMS_CONSULTATION_ACTIF" value="true" />
+  <Setting key="SMS_ORDONNANCE_ACTIF" value="false" />
+  <Setting key="SMS_EXAMEN_ACTIF" value="false" />
+</Settings>

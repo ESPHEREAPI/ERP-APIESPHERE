@@ -63,7 +63,15 @@ export class LoginPlayloadComponent {
       password: ['', [Validators.required, Validators.minLength(2)]]
     });
  
-    if (!this.authService.isLoggedIn()) {
+    // ── Si déjà connecté → redirige directement au dashboard ──
+    if (this.authService.isLoggedInForPortal(ProfilType.PAYLOAD)) {
+      this.router.navigate(['/dashboard-payload']);
+      return;
+    }
+
+    // ── Afficher "session expirée" seulement si redirigé avec ?expired=true ──
+    const expired = this.route.snapshot.queryParamMap.get('expired');
+    if (expired === 'true') {
       const msg = this.currentLang === 'fr'
         ? 'Session expirée. Veuillez vous reconnecter.'
         : 'Session expired. Please sign in again.';
@@ -71,10 +79,6 @@ export class LoginPlayloadComponent {
     }
    
  
-    // ── Si déjà connecté → redirige directement au dashboard ──
-    if (this.authService.isLoggedIn()) {
-      this.router.navigate(['/dashboard-payload']);
-    }
   }
  
   // ════════════════════════════════════════════════════════════════

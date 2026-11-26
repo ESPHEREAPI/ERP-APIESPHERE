@@ -3,7 +3,7 @@
     <!-- Brand Logo -->
     <a href="javascript:void(0)" class="brand-link">
       <img src="./1logo.png" alt="zenith-insurance" class="brand-image img-circle elevation-3" style="opacity: .8">
-      <span class="brand-text font-weight-light">PAYLOAD</span>
+      <span class="brand-text font-weight-light">{{ profilType === 'PAYLOAD' ? 'PAYLOAD' : 'ESPHERE' }}</span>
     </a>
 
     <!-- Sidebar -->
@@ -21,52 +21,162 @@
     <!-- Sidebar Menu -->
    <nav class="mt-2">
   <ul class="nav nav-pills nav-sidebar flex-column" role="menu">
-    <ng-container *ngFor="let item of menuItems">
 
-      <li class="nav-item"
-          [class.menu-open]="isExpanded(item.menuKey)"
-          *ngIf="(item.profilType === '' || item.profilType === profilType) && canSeeMenu(item.menuKey)">
+    <!-- ── MODE MODULE ACTIF ─────────────────────────────────── -->
+    <ng-container *ngIf="activeModule; else defaultMenu">
 
-        <!-- Lien sans enfants -->
-        <a
-          [routerLink]="item.route"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{exact: true}"
-          class="nav-link"
-          *ngIf="item.children.length === 0">
-          <i class="nav-icon {{item.icon}}"></i>
-          <p>{{ item.titleKey | translate }}</p>
+      <!-- Bouton retour accueil -->
+      <li class="nav-item">
+        <a href="javascript:void(0)" class="nav-link nav-back-home" (click)="goHome()">
+          <i class="nav-icon fas fa-th-large"></i>
+          <p>{{ 'MODULE.BACK_HOME' | translate }}</p>
         </a>
+      </li>
 
-        <!-- Lien parent avec enfants — toggle Angular pur -->
-        <a href="javascript:void(0)" class="nav-link"
-           *ngIf="item.children.length > 0"
-           (click)="toggleMenu(item.menuKey)">
-          <i class="nav-icon {{item.icon}}"></i>
+      <!-- Module accordéon (cliquable / coulissant) -->
+      <li class="nav-item mod-accordion"
+          [class.menu-open]="moduleAccordionOpen">
+
+        <!-- En-tête cliquable du module -->
+        <a href="javascript:void(0)" class="nav-link mod-accordion-header"
+           (click)="moduleAccordionOpen = !moduleAccordionOpen">
+          <i class="nav-icon" [class]="activeModule.icon"></i>
           <p>
-            {{ item.titleKey | translate }}
-            <i class="right fas fa-angle-left" [class.fa-angle-down]="isExpanded(item.menuKey)"></i>
+            {{ activeModule.title }}
+            <i class="right fas"
+               [class.fa-angle-left]="!moduleAccordionOpen"
+               [class.fa-angle-down]="moduleAccordionOpen"></i>
           </p>
         </a>
 
-        <!-- Sous-menu — affiché/masqué par Angular -->
-        <ul class="nav nav-treeview" *ngIf="item.children.length > 0 && isExpanded(item.menuKey)">
-          <li class="nav-item"
-              *ngFor="let child of item.children"
-              [style.display]="canSeeChild(child.childKey) ? '' : 'none'">
-            <a
-              [routerLink]="child.route"
-              routerLinkActive="active"
-              [routerLinkActiveOptions]="{exact: true}"
-              class="nav-link">
-              <i class="{{child.icon}} nav-icon"></i>
-              <p>{{ child.titleKey | translate }}</p>
-            </a>
+        <!-- Liste coulissante des menus -->
+        <ul class="nav nav-treeview mod-submenu">
+
+          <ng-container *ngFor="let menu of activeModuleMenus; let i = index; trackBy: trackByCodeModu">
+
+            <!-- Item avec sous-menus -->
+            <li class="nav-item mod-menu-item" *ngIf="menu.children && menu.children.length > 0">
+              <a href="javascript:void(0)" class="nav-link mod-menu-link mod-menu-parent"
+                 (click)="navigateModuleMenu(menu)">
+                <span class="mod-menu-badge">{{ i + 1 }}</span>
+                <p class="mod-menu-label">{{ safeLabel(menu.label) }}</p>
+                <i class="fas mod-menu-arrow"
+                   [class.fa-angle-down]="isModuleMenuExpanded(menu.codeModu)"
+                   [class.fa-angle-right]="!isModuleMenuExpanded(menu.codeModu)"></i>
+              </a>
+              <!-- Sous-items niveau 2 -->
+              <ul class="nav mod-child-submenu" *ngIf="isModuleMenuExpanded(menu.codeModu)">
+                <ng-container *ngFor="let child of menu.children; let j = index; trackBy: trackByCodeModu">
+
+                  <!-- Niveau 2 avec enfants → expandable -->
+                  <li class="nav-item" *ngIf="child.children && child.children.length > 0">
+                    <a href="javascript:void(0)" class="nav-link mod-child-link mod-child-parent"
+                       (click)="navigateModuleMenu(child)">
+                      <span class="mod-child-badge">{{ j + 1 }}</span>
+                      <p class="mod-menu-label">{{ safeLabel(child.label) }}</p>
+                      <i class="fas mod-menu-arrow"
+                         [class.fa-angle-down]="isModuleMenuExpanded(child.codeModu)"
+                         [class.fa-angle-right]="!isModuleMenuExpanded(child.codeModu)"></i>
+                    </a>
+                    <!-- Niveau 3 : feuilles -->
+                    <ul class="nav mod-leaf-submenu" *ngIf="isModuleMenuExpanded(child.codeModu)">
+                      <li class="nav-item" *ngFor="let leaf of child.children; let k = index; trackBy: trackByCodeModu">
+                        <a href="javascript:void(0)" class="nav-link mod-leaf-link"
+                           [class.active]="isModuleMenuActive(leaf)"
+                           [attr.aria-current]="isModuleMenuActive(leaf) ? 'page' : null"
+                           (click)="navigateModuleMenu(leaf)">
+                          <span class="mod-leaf-badge">{{ k + 1 }}</span>
+                          <p class="mod-menu-label">{{ safeLabel(leaf.label) }}</p>
+                        </a>
+                      </li>
+                    </ul>
+                  </li>
+
+                  <!-- Niveau 2 sans enfants → feuille directe -->
+                  <li class="nav-item" *ngIf="!child.children || child.children.length === 0">
+                    <a href="javascript:void(0)" class="nav-link mod-child-link"
+                       [class.active]="isModuleMenuActive(child)"
+                       [attr.aria-current]="isModuleMenuActive(child) ? 'page' : null"
+                       (click)="navigateModuleMenu(child)">
+                      <span class="mod-child-badge">{{ j + 1 }}</span>
+                      <p class="mod-menu-label">{{ safeLabel(child.label) }}</p>
+                    </a>
+                  </li>
+
+                </ng-container>
+              </ul>
+            </li>
+
+            <!-- Item simple sans enfants -->
+            <li class="nav-item mod-menu-item" *ngIf="!menu.children || menu.children.length === 0">
+              <a href="javascript:void(0)" class="nav-link mod-menu-link"
+                 [class.active]="isModuleMenuActive(menu)"
+                 [attr.aria-current]="isModuleMenuActive(menu) ? 'page' : null"
+                 (click)="navigateModuleMenu(menu)">
+                <span class="mod-menu-badge">{{ i + 1 }}</span>
+                <p class="mod-menu-label">{{ safeLabel(menu.label) }}</p>
+                <i class="fas fa-angle-right mod-menu-arrow"></i>
+              </a>
+            </li>
+
+          </ng-container>
+
+          <!-- Message si aucun menu -->
+          <li class="nav-item" *ngIf="activeModuleMenus.length === 0">
+            <span class="nav-link" style="cursor:default; opacity:.55; font-size:.8rem">
+              <i class="fas fa-tools nav-icon"></i>
+              <p>{{ 'MODULE.COMING_SOON_TITLE' | translate }}</p>
+            </span>
           </li>
         </ul>
 
       </li>
+
     </ng-container>
+
+    <!-- ── MODE NORMAL (pas de module actif) ─────────────────── -->
+    <ng-template #defaultMenu>
+      <ng-container *ngFor="let item of menuItems">
+
+        <li class="nav-item"
+            [class.menu-open]="isExpanded(item.menuKey)"
+            *ngIf="(item.profilType === '' || item.profilType === profilType) && canSeeMenu(item.menuKey)">
+
+          <!-- Lien sans enfants -->
+          <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page"
+             [routerLinkActiveOptions]="{exact: true}" class="nav-link"
+             *ngIf="item.children.length === 0">
+            <i class="nav-icon {{item.icon}}"></i>
+            <p>{{ item.titleKey | translate }}</p>
+          </a>
+
+          <!-- Lien parent avec enfants -->
+          <a href="javascript:void(0)" class="nav-link"
+             *ngIf="item.children.length > 0"
+             (click)="toggleMenu(item.menuKey)">
+            <i class="nav-icon {{item.icon}}"></i>
+            <p>
+              {{ item.titleKey | translate }}
+              <i class="right fas fa-angle-left" [class.fa-angle-down]="isExpanded(item.menuKey)"></i>
+            </p>
+          </a>
+
+          <!-- Sous-menu -->
+          <ul class="nav nav-treeview" *ngIf="item.children.length > 0 && isExpanded(item.menuKey)">
+            <li class="nav-item" *ngFor="let child of item.children"
+                [style.display]="canSeeChild(child.childKey) ? '' : 'none'">
+              <a [routerLink]="child.route" routerLinkActive="active" ariaCurrentWhenActive="page"
+                 [routerLinkActiveOptions]="{exact: true}" class="nav-link">
+                <i class="{{child.icon}} nav-icon"></i>
+                <p>{{ child.titleKey | translate }}</p>
+              </a>
+            </li>
+          </ul>
+
+        </li>
+      </ng-container>
+    </ng-template>
+
   </ul>
 </nav>
     <!-- /.sidebar-menu -->

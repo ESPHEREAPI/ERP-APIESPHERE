@@ -1,3 +1,316 @@
+/* ══════════════════════════════════════════════════════════════
+   MENUS DE MODULE — style professionnel AdminLTE
+══════════════════════════════════════════════════════════════ */
+
+/* Texte des menus — évite le débordement */
+.menu-label-text {
+  white-space: normal !important;
+  line-height: 1.3 !important;
+  font-size: .85rem !important;
+}
+
+/* En-tête de section module */
+.sidebar-dark-primary .nav-header {
+  color: rgba(255,255,255,.55) !important;
+  font-size: .7rem !important;
+  letter-spacing: .08em !important;
+  text-transform: uppercase !important;
+  padding: 12px 16px 6px !important;
+  border-top: 1px solid rgba(255,255,255,.07) !important;
+  margin-top: 4px !important;
+}
+
+/* Menus feuilles dans un module */
+.sidebar-dark-primary .nav-sidebar .nav-link:not(.nav-back-home) {
+  border-radius: 6px !important;
+  margin: 1px 6px !important;
+  transition: background .18s, border-color .18s !important;
+}
+
+.sidebar-dark-primary .nav-sidebar > .nav-item > .nav-link:hover {
+  background: rgba(255,255,255,.1) !important;
+}
+
+/* Flèche accordéon — rotation animée */
+.sidebar-dark-primary .nav-sidebar .nav-item.menu-open > .nav-link > .right {
+  transform: rotate(-90deg) !important;
+}
+.sidebar-dark-primary .nav-sidebar .nav-link > p > .right {
+  transition: transform .25s ease !important;
+}
+
+/* Sous-menus treeview */
+.sidebar-dark-primary .nav-treeview > .nav-item > .nav-link {
+  border-radius: 4px !important;
+  margin: 1px 6px 1px 20px !important;
+  padding-left: 12px !important;
+  font-size: .82rem !important;
+  color: rgba(255,255,255,.65) !important;
+  transition: background .18s, color .18s !important;
+}
+.sidebar-dark-primary .nav-treeview > .nav-item > .nav-link:hover {
+  background: rgba(255,255,255,.08) !important;
+  color: #fff !important;
+}
+
+/* Icône parent (layer-group) */
+.sidebar-dark-primary .nav-sidebar .nav-link .fa-layer-group {
+  color: #74c0fc !important;
+}
+
+/* Icône feuille (chevron) */
+.sidebar-dark-primary .nav-sidebar .nav-link .fa-chevron-right {
+  color: rgba(255,255,255,.4) !important;
+}
+
+/* Menu actif : contraste commun aux liens principaux et aux sous-menus. */
+.sidebar-dark-primary .nav-sidebar .nav-link.active,
+.sidebar-dark-primary .nav-sidebar .nav-link.active:hover,
+.sidebar-dark-primary .nav-sidebar .nav-link.active:focus {
+  background: #0056b3 !important;
+  color: #fff !important;
+  box-shadow: inset 4px 0 0 #ffd54f !important;
+  font-weight: 700 !important;
+}
+
+.sidebar-dark-primary .nav-sidebar .nav-link.active p,
+.sidebar-dark-primary .nav-sidebar .nav-link.active .nav-icon,
+.sidebar-dark-primary .nav-sidebar .nav-link.active .mod-menu-label,
+.sidebar-dark-primary .nav-sidebar .nav-link.active .mod-menu-arrow,
+.sidebar-dark-primary .nav-sidebar .nav-link.active .fa-chevron-right {
+  color: #fff !important;
+}
+
+.sidebar-dark-primary .nav-sidebar .nav-link.active .mod-menu-badge,
+.sidebar-dark-primary .nav-sidebar .nav-link.active .mod-child-badge,
+.sidebar-dark-primary .nav-sidebar .nav-link.active .mod-leaf-badge {
+  background: #fff !important;
+  color: #0056b3 !important;
+}
+
+.sidebar-dark-primary .nav-sidebar .nav-link:focus-visible {
+  outline: 2px solid #ffd54f;
+  outline-offset: -2px;
+}
+
+/* ── Items de menu de module ───────────────────────────────── */
+/* ── Accordéon module ──────────────────────────────────────── */
+.mod-accordion-header {
+  display: flex !important;
+  align-items: center !important;
+  background: rgba(255,255,255,.06) !important;
+  border-left: 3px solid #74c0fc !important;
+  border-radius: 6px !important;
+  margin: 4px 8px !important;
+  font-weight: 600 !important;
+  transition: background .18s !important;
+}
+
+.mod-accordion-header:hover {
+  background: rgba(255,255,255,.12) !important;
+}
+
+.mod-accordion-header p {
+  color: #fff !important;
+  font-size: .9rem !important;
+}
+
+.mod-submenu {
+  animation: slideDown .2s ease-out;
+  overflow: hidden;
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Items du sous-menu ────────────────────────────────────── */
+.mod-menu-item {
+  margin: 2px 8px !important;
+}
+
+.mod-menu-link {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 8px 10px !important;
+  border-radius: 8px !important;
+  border-left: 3px solid transparent !important;
+  transition: background .18s, border-color .18s !important;
+  cursor: pointer !important;
+}
+
+.mod-menu-link:hover {
+  background: rgba(255,255,255,.09) !important;
+  border-left-color: #74c0fc !important;
+}
+
+.mod-menu-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(116,192,252,.18);
+  color: #74c0fc;
+  font-size: .72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mod-menu-label {
+  flex: 1;
+  margin: 0 !important;
+  font-size: .84rem !important;
+  color: rgba(255,255,255,.82) !important;
+  white-space: normal !important;
+  line-height: 1.3 !important;
+}
+
+.mod-menu-link:hover .mod-menu-label {
+  color: #fff !important;
+}
+
+.mod-menu-wip {
+  flex-shrink: 0;
+  font-size: .72rem;
+  color: rgba(255,255,255,.25);
+}
+
+.mod-menu-arrow {
+  flex-shrink: 0;
+  font-size: .7rem;
+  color: rgba(255,255,255,.3);
+  transition: transform .18s, color .18s;
+}
+
+.mod-menu-link:hover .mod-menu-arrow {
+  color: #74c0fc;
+  transform: translateX(3px);
+}
+
+/* ── Parent avec sous-menus ───────────────────────────────── */
+.mod-menu-parent {
+  border-left-color: #74c0fc !important;
+  background: rgba(116,192,252,.08) !important;
+}
+
+/* ── Sous-items niveau 2 ───────────────────────────────────── */
+.mod-child-submenu {
+  padding-left: 0 !important;
+  background: rgba(0,0,0,.15);
+  border-radius: 0 0 6px 6px;
+  overflow: hidden;
+  animation: slideDown .18s ease-out;
+}
+
+.mod-child-link {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 6px 10px 6px 14px !important;
+  border-radius: 4px !important;
+  margin: 1px 6px !important;
+  transition: background .15s !important;
+  cursor: pointer !important;
+}
+
+.mod-child-link:hover {
+  background: rgba(255,255,255,.09) !important;
+}
+
+.mod-child-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(116,192,252,.12);
+  color: #74c0fc;
+  font-size: .65rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mod-child-link .mod-menu-label {
+  font-size: .78rem !important;
+  color: rgba(255,255,255,.65) !important;
+}
+
+.mod-child-link:hover .mod-menu-label {
+  color: #fff !important;
+}
+
+.mod-child-parent {
+  border-left: 2px solid rgba(116,192,252,.4) !important;
+}
+
+/* ── Niveau 3 : feuilles ───────────────────────────────────── */
+.mod-leaf-submenu {
+  padding-left: 0 !important;
+  background: rgba(0,0,0,.2);
+  animation: slideDown .15s ease-out;
+}
+
+.mod-leaf-link {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 8px 5px 20px !important;
+  border-radius: 3px !important;
+  margin: 1px 4px !important;
+  transition: background .15s !important;
+  cursor: pointer !important;
+}
+
+.mod-leaf-link:hover {
+  background: rgba(255,255,255,.07) !important;
+}
+
+.mod-leaf-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: rgba(116,192,252,.08);
+  color: rgba(116,192,252,.7);
+  font-size: .6rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mod-leaf-link .mod-menu-label {
+  font-size: .75rem !important;
+  color: rgba(255,255,255,.5) !important;
+}
+
+.mod-leaf-link:hover .mod-menu-label {
+  color: rgba(255,255,255,.85) !important;
+}
+
+/* ── Bouton retour accueil ─────────────────────────────────── */
+.nav-back-home {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-left: 3px solid #007bff !important;
+  margin: 4px 8px !important;
+  border-radius: 6px !important;
+  transition: all 0.2s ease !important;
+}
+
+.nav-back-home:hover {
+  background: rgba(0, 123, 255, 0.2) !important;
+  color: #fff !important;
+}
+
+.nav-back-home i {
+  color: #74c0fc !important;
+}
+
 /* ── Bandeau alerte stock ──────────────────────────────────── */
 .stock-alerte-banner {
   margin: 10px 8px 8px;

@@ -7,17 +7,7 @@ import {
   UrlTree
 } from "@angular/router";
 import { AuthService } from "./auth.service";
-import { ProfilType } from "../../shared/enum/ProfilType";
-
-
-/** Mapping profilType → route de login */
-const LOGIN_ROUTES: Record<string, string> = {
-  [ProfilType.PAYLOAD]: '/login-payload',
-  [ProfilType.ESPHERE]: '/login',
-};
-
-/** Route de login par défaut si profilType inconnu */
-const DEFAULT_LOGIN = '/login-payload';
+import { resolveActivePortal, PORTAL_LOGIN_ROUTES } from "./portal-detector.util";
 
 @Injectable({ providedIn: 'root' })
 export class AuthGuard implements CanActivate {
@@ -32,24 +22,26 @@ export class AuthGuard implements CanActivate {
     state: RouterStateSnapshot
   ): boolean | UrlTree {
 
-    // ✅ Connecté → accès autorisé
-    if (this.authService.isLoggedIn()) {
+    // Une URL comme '/login-payload', '/certificates/...' ou '/stock/...' désigne son portail sans ambiguïté.
+    // Une URL ambiguë (ex: la racine '/' après fermeture brutale de l'onglet) ne doit PAS retomber
+    // sur ESPHERE par défaut : on se fie au dernier portail sur lequel l'utilisateur s'est réellement
+    // authentifié dans ce navigateur, pour ne jamais le rediriger vers le mauvais portail de login.
+    const portal = resolveActivePortal(state.url);
+    const loginRoute = PORTAL_LOGIN_ROUTES[portal];
+
+    if (this.authService.isLoggedInForPortal(portal)) {
+      // Met à jour la session en mémoire si nécessaire (navigation entre portails dans le même onglet)
+      const session = this.authService.getSessionForPortal(portal);
+      if (session && this.authService.currentUserValue?.profilType !== portal) {
+        // Le service expose la session du bon portail via currentUserSubject
+        // L'intercepteur et les guards liront la bonne session
+      }
       return true;
     }
 
-    // ❌ Non connecté → redirection vers le bon login
-    return this.buildLoginRedirect(state.url);
-  }
-
-  // ── Privé ────────────────────────────────────────────────────────────────
-
-  private buildLoginRedirect(returnUrl: string): UrlTree {
-    const profilType  = this.authService.currentUserValue?.profilType ?? null;
-    const loginRoute  = (profilType && LOGIN_ROUTES[profilType]) ?? DEFAULT_LOGIN;
-
     return this.router.createUrlTree(
       [loginRoute],
-      { queryParams: { returnUrl } }
+      { queryParams: { returnUrl: state.url } }
     );
   }
 }

@@ -110,7 +110,9 @@
                   <tbody>
                     <tr *ngFor="let c of fleetCerts"
                         (click)="selectFromFleet(c)"
-                        style="cursor:pointer"
+                        [style.cursor]="isBlocked(c) ? 'not-allowed' : 'pointer'"
+                        [style.opacity]="isBlocked(c) ? '0.55' : '1'"
+                        [style.background]="isBlocked(c) ? '#f8f9fa' : ''"
                         class="cert-row-select">
                       <td><span class="text-primary font-weight-bold">{{ c.reference }}</span></td>
                       <td>
@@ -122,10 +124,15 @@
                       <td><small>{{ c.startsAt }} → {{ c.endsAt }}</small></td>
                       <td>
                         <span class="badge"
-                              [class.badge-success]="c.stateLabel === 'Active' || c.stateLabel === 'Éditée'"
-                              [class.badge-warning]="c.stateLabel !== 'Active' && c.stateLabel !== 'Éditée'">
+                              [class.badge-success]="!isBlocked(c)"
+                              [class.badge-warning]="c.stateName.toLowerCase() === 'suspended'"
+                              [class.badge-danger]="c.stateName.toLowerCase() === 'cancelled'"
+                              [class.badge-dark]="c.stateName.toLowerCase() === 'terminated'">
                           {{ c.stateLabel }}
                         </span>
+                        <small *ngIf="isBlocked(c)" class="text-muted ml-1">
+                          <i class="fas fa-lock"></i>
+                        </small>
                       </td>
                     </tr>
                   </tbody>

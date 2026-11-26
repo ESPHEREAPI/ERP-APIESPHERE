@@ -178,7 +178,7 @@
           <div>
            
             <div class="hdr-profile-name" style="font-size:14px;font-weight:600;">{{session?.nomcomplet}}</div>
-            <div class="hdr-profile-role">admin&#64;zenith-insurance.com</div>
+            <div class="hdr-profile-role" *ngIf="userRole">{{ userRole }}</div>
           </div>
         </div>
 

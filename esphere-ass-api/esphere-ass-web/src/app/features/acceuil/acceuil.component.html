@@ -14,17 +14,17 @@
             <span class="acc-avatar-status"></span>
           </div>
           <div class="acc-hero-text">
-            <p class="acc-hero-greeting">Bienvenue,</p>
+            <p class="acc-hero-greeting">{{ 'HOME.WELCOME' | translate }},</p>
             <h2 class="acc-hero-name">{{ currentUser?.nomcomplet }}</h2>
             <div class="acc-hero-meta">
               <span class="acc-meta-chip">
-                <i class="fas fa-building mr-1"></i>{{ currentUser?.agencyName || 'Bureau Direct' }}
+                <i class="fas fa-building mr-1"></i>{{ currentUser?.agencyName || ('HOME.BUREAU_DIRECT' | translate) }}
               </span>
               <span class="acc-meta-chip acc-chip-gold">
-                <i class="fas fa-shield-alt mr-1"></i>{{ currentUser?.profilName || 'Gestionnaire' }}
+                <i class="fas fa-shield-alt mr-1"></i>{{ currentUser?.profilName || ('HOME.GESTIONNAIRE' | translate) }}
               </span>
               <span class="acc-meta-chip acc-chip-teal">
-                <i class="fas fa-circle mr-1" style="font-size:7px;vertical-align:middle"></i>En ligne
+                <i class="fas fa-circle mr-1" style="font-size:7px;vertical-align:middle"></i>{{ 'HOME.ONLINE' | translate }}
               </span>
             </div>
           </div>
@@ -33,11 +33,11 @@
         <div class="acc-hero-actions">
           <button type="button" class="acc-btn acc-btn-ghost" (click)="openPasswordChangeModal()">
             <i class="fas fa-key"></i>
-            <span>Changer mot de passe</span>
+            <span>{{ 'HOME.CHANGE_PASSWORD' | translate }}</span>
           </button>
           <button type="button" class="acc-btn acc-btn-danger" (click)="logout()">
             <i class="fas fa-sign-out-alt"></i>
-            <span>Déconnexion</span>
+            <span>{{ 'COMMON.LOGOUT' | translate }}</span>
           </button>
         </div>
       </div>
@@ -46,17 +46,17 @@
       <div class="acc-hero-stats">
         <div class="acc-stat">
           <span class="acc-stat-value">{{ getEnabledCount() }}</span>
-          <span class="acc-stat-label">Modules actifs</span>
+          <span class="acc-stat-label">{{ 'HOME.ACTIVE_MODULES' | translate }}</span>
         </div>
         <div class="acc-stat-sep"></div>
         <div class="acc-stat">
           <span class="acc-stat-value">{{ modules.length }}</span>
-          <span class="acc-stat-label">Total modules</span>
+          <span class="acc-stat-label">{{ 'HOME.TOTAL_MODULES' | translate }}</span>
         </div>
         <div class="acc-stat-sep"></div>
         <div class="acc-stat">
           <span class="acc-stat-value">{{ getDisabledCount() }}</span>
-          <span class="acc-stat-label">Non autorisés</span>
+          <span class="acc-stat-label">{{ 'HOME.UNAUTHORIZED' | translate }}</span>
         </div>
       </div>
     </div>
@@ -67,7 +67,7 @@
     <div class="acc-section-header">
       <div class="acc-section-line"></div>
       <h4 class="acc-section-title">
-        <i class="fas fa-th-large mr-2"></i>Modules disponibles
+        <i class="fas fa-th-large mr-2"></i>{{ 'HOME.MODULES_AVAILABLE' | translate }}
       </h4>
       <div class="acc-section-line"></div>
     </div>
@@ -93,18 +93,18 @@
           </div>
 
           <!-- Titre -->
-          <h6 class="acc-card-title">{{ module.title }}</h6>
+          <h6 class="acc-card-title">{{ (module.titleKey || '') | translate }}</h6>
 
           <!-- Badge statut -->
           <div class="acc-card-badge" [class.acc-badge-ok]="module.enabled" [class.acc-badge-no]="!module.enabled">
             <i [class]="module.enabled ? 'fas fa-check mr-1' : 'fas fa-lock mr-1'"></i>
-            {{ module.enabled ? 'Autorisé' : 'Accès refusé' }}
+            {{ (module.enabled ? 'HOME.AUTHORIZED' : 'HOME.ACCESS_DENIED') | translate }}
           </div>
 
           <!-- Hover overlay -->
           <div class="acc-card-hover" *ngIf="module.enabled">
             <i class="fas fa-arrow-right"></i>
-            <span>Accéder</span>
+            <span>{{ 'HOME.ACCESS' | translate }}</span>
           </div>
 
         </div>

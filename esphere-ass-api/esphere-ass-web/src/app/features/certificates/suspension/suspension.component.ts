@@ -5,7 +5,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { CertificateService } from '../../../core/services/certificate.service';
 
 interface Motif { code: string; typeAction: string; libelle: string; }
-interface CertInfo { reference: string; policeNumber: string; licencePlate: string; chassisNumber: string; insuredName: string; insuredPhone: string; certTypeName: string; certVariantName: string; startsAt: string; endsAt: string; stateLabel: string; }
+interface CertInfo { reference: string; policeNumber: string; licencePlate: string; chassisNumber: string; insuredName: string; insuredPhone: string; certTypeName: string; certVariantName: string; startsAt: string; endsAt: string; stateName: string; stateLabel: string; }
 
 @Component({
   selector: 'app-suspension',
@@ -114,7 +114,13 @@ export class SuspensionComponent implements OnInit, OnDestroy {
     }, 600);
   }
 
+  isBlocked(cert: CertInfo): boolean {
+    const s = (cert.stateName ?? '').toLowerCase();
+    return s === 'suspended' || s === 'cancelled' || s === 'terminated';
+  }
+
   selectFromFleet(cert: CertInfo): void {
+    if (this.isBlocked(cert)) return;
     this.previewCert       = cert;
     this.fleetCerts        = [];
     this.resolvedReference = cert.reference;

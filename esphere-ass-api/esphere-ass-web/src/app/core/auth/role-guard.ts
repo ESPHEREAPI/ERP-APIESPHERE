@@ -1,6 +1,7 @@
 import { Injectable } from "@angular/core";
 import { ActivatedRouteSnapshot, CanActivate, Router, RouterStateSnapshot } from "@angular/router";
 import { AuthService } from "./auth.service";
+import { resolveActivePortal, PORTAL_LOGIN_ROUTES } from "./portal-detector.util";
 
 @Injectable({
     providedIn: 'root'
@@ -13,9 +14,11 @@ export class RoleGuard implements CanActivate {
       ) { }
 
       canActivate(route: ActivatedRouteSnapshot, state: RouterStateSnapshot): boolean {
-        // Vérifier si l'utilisateur est connecté
-        if (!this.authService.isLoggedIn()) {
-          this.router.navigate(['/login'], { queryParams: { returnUrl: state.url } });
+        const portal     = resolveActivePortal(state.url);
+        const loginRoute = PORTAL_LOGIN_ROUTES[portal];
+
+        if (!this.authService.isLoggedInForPortal(portal)) {
+          this.router.navigate([loginRoute], { queryParams: { returnUrl: state.url } });
           return false;
         }
     

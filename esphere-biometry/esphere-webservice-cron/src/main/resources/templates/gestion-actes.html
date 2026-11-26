@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:replace="~{fragments/layout :: layout(titre='Interventions sur les actes', contenu=~{::section})}">
+<section>
+    <a th:href="@{/webservice/dashboard/gestion}">Retour à la gestion</a>
+    <h1 class="h3 my-3">Corriger ou rejeter un acte</h1>
+    <p>Recherchez un acte par son identifiant. Si vous ne connaissez pas celui de la consultation, utilisez la référence de visite.</p>
+    <div th:if="${erreur}" class="alert alert-danger" role="alert" th:text="${erreur}"></div>
+    <div th:if="${succes}" class="alert alert-success" role="status" th:text="${succes}"></div>
+    <form class="card card-body mb-4" method="post" th:action="@{/webservice/dashboard/gestion/actes/rechercher}">
+        <div class="row g-3 align-items-end">
+            <label class="col-md">Type
+                <select class="form-select" name="type">
+                    <option value="PRESTATION" th:selected="${type == 'PRESTATION'}">Prestation</option>
+                    <option value="CONSULTATION" th:selected="${type == 'CONSULTATION'}">Consultation</option>
+                </select>
+            </label>
+            <label class="col-md">Identifiant
+                <input class="form-control" name="dossierId" type="number" min="1" max="2147483647" required th:value="${dossierId}">
+            </label>
+            <label class="col-md">Login administrateur
+                <input class="form-control" name="login" autocomplete="username" maxlength="100" required>
+            </label>
+            <label class="col-md">Mot de passe
+                <input class="form-control" name="motDePasse" type="password" autocomplete="current-password" maxlength="256" required>
+            </label>
+            <div class="col-md-auto"><button class="btn btn-primary">Rechercher</button></div>
+        </div>
+    </form>
+    <form class="card card-body mb-4" method="post" th:action="@{/webservice/dashboard/gestion/actes/rechercher-consultations}">
+        <h2 class="h5">Retrouver une consultation par visite</h2>
+        <div class="row g-3 align-items-end">
+            <label class="col-md">Code court ou identifiant de visite
+                <input class="form-control" name="reference" maxlength="100" required th:value="${reference}">
+            </label>
+            <label class="col-md">Login administrateur
+                <input class="form-control" name="login" autocomplete="username" maxlength="100" required>
+            </label>
+            <label class="col-md">Mot de passe
+                <input class="form-control" name="motDePasse" type="password" autocomplete="current-password" maxlength="256" required>
+            </label>
+            <div class="col-md-auto"><button class="btn btn-primary">Chercher les consultations</button></div>
+        </div>
+    </form>
+    <div th:if="${consultations != null}">
+        <p class="alert alert-info" th:if="${consultations.isEmpty()}">Aucune consultation trouvée pour cette référence de visite.</p>
+        <p class="alert alert-warning" th:if="${consultationsLimite}">Seules les 50 dernières consultations sont affichées. Recherchez par identifiant complet de visite pour préciser.</p>
+        <form th:unless="${consultations.isEmpty()}" class="card card-body mb-4" method="post"
+              th:action="@{/webservice/dashboard/gestion/actes/rechercher}">
+            <input type="hidden" name="type" value="CONSULTATION">
+            <h2 class="h5">Choisir la consultation</h2>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle">
+                    <thead><tr><th>Choix</th><th>Consultation</th><th>Malade</th><th>Visite</th><th>Date</th><th>Prestataire</th><th>État</th><th>Montant</th></tr></thead>
+                    <tbody><tr th:each="c : ${consultations}">
+                        <td><input class="form-check-input" type="radio" name="dossierId" required
+                                   th:value="${c.id()}" th:aria-label="|Choisir la consultation ${c.id()}|"></td>
+                        <td th:text="|#${c.id()} — ${c.libelle()}|"></td>
+                        <td th:text="${c.malade() ?: 'Non renseigné'}"></td><td><span th:text="${c.codeCourt()}"></span><small class="d-block" th:text="${c.visite()}"></small></td>
+                        <td th:text="${c.date()}"></td><td th:text="${c.prestataire()}"></td>
+                        <td th:text="${c.etat()}"></td><td th:text="${c.montant()}"></td>
+                    </tr></tbody>
+                </table>
+            </div>
+            <div class="row g-3 align-items-end">
+                <label class="col-md">Login administrateur
+                    <input class="form-control" name="login" autocomplete="username" maxlength="100" required>
+                </label>
+                <label class="col-md">Mot de passe
+                    <input class="form-control" name="motDePasse" type="password" autocomplete="current-password" maxlength="256" required>
+                </label>
+                <div class="col-md-auto"><button class="btn btn-primary">Ouvrir la consultation sélectionnée</button></div>
+            </div>
+        </form>
+    </div>
+    <div th:if="${dossier != null}">
+        <div class="card card-body mb-3" th:if="${dossier.consultation() != null}" th:with="c=${dossier.consultation()}">
+            <h2 class="h5" th:text="|Consultation #${c.id()} — ${c.libelle()}|"></h2>
+            <dl class="row mb-0">
+                <dt class="col-sm-3">Malade</dt><dd class="col-sm-9" th:text="${c.malade() ?: 'Non renseigné'}"></dd>
+                <dt class="col-sm-3">Assuré principal</dt><dd class="col-sm-9" th:text="${c.assure() ?: 'Non renseigné'}"></dd>
+                <dt class="col-sm-3">Souscripteur</dt><dd class="col-sm-9" th:text="${c.souscripteur() ?: 'Non renseigné'}"></dd>
+                <dt class="col-sm-3">Prestataire</dt><dd class="col-sm-9" th:text="${c.prestataire() ?: 'Non renseigné'}"></dd>
+                <dt class="col-sm-3">Date de l’acte</dt><dd class="col-sm-9" th:text="${c.date() ?: 'Non renseignée'}"></dd>
+                <dt class="col-sm-3">Référence de visite</dt><dd class="col-sm-9" th:text="|${c.codeCourt() ?: '—'} · ${c.visite() ?: '—'}|"></dd>
+                <dt class="col-sm-3">Nature</dt><dd class="col-sm-9" th:text="${c.nature() ?: 'Non renseignée'}"></dd>
+                <dt class="col-sm-3">Taux de couverture</dt><dd class="col-sm-9" th:text="${c.taux() != null ? c.taux() + ' %' : 'Non renseigné'}"></dd>
+            </dl>
+        </div>
+        <p class="alert alert-info" th:if="${dossier.lignes().isEmpty()}">Aucun acte trouvé pour cet identifiant.</p>
+        <div class="table-responsive" th:unless="${dossier.lignes().isEmpty()}">
+            <table class="table table-sm table-striped align-middle">
+                <thead><tr><th>ID / libellé</th><th>Prestataire</th><th>État</th><th>Montant d’origine</th><th>Montant modifié</th>
+                    <th th:if="${type == 'PRESTATION'}">Quantité d’origine</th>
+                    <th th:if="${type == 'PRESTATION'}">Quantité modifiée</th></tr></thead>
+                <tbody><tr th:each="ligne : ${dossier.lignes()}">
+                    <td><strong th:text="${ligne.id()}"></strong> <span th:text="${ligne.libelle()}"></span></td>
+                    <td th:text="${ligne.prestataire()}"></td>
+                    <td><span th:text="${ligne.etat()}"></span><small class="d-block text-muted" th:text="${ligne.getInformation()}"></small></td>
+                    <td th:text="${ligne.valeur()}"></td><td th:text="${ligne.valeurModif()}"></td>
+                    <td th:if="${type == 'PRESTATION'}" th:text="${ligne.quantite()}"></td>
+                    <td th:if="${type == 'PRESTATION'}" th:text="${ligne.quantiteModif()}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+        <p class="alert alert-info" th:if="${!dossier.lignes().isEmpty() and dossier.eligibles() == 0}">Aucune intervention possible sur ce dossier.</p>
+        <form th:if="${dossier.eligibles() > 0}" class="card card-body mb-4" method="post"
+              th:action="@{/webservice/dashboard/gestion/actes/confirmer}">
+            <input type="hidden" name="type" th:value="${type}">
+            <input type="hidden" name="dossierId" th:value="${dossierId}">
+            <input type="hidden" name="version" th:value="${dossier.empreinte()}">
+            <h2 class="h5">Confirmer une intervention</h2>
+            <p>La correction conserve la saisie du prestataire. Sur un acte encaissé, aucune régularisation ni aucun remboursement automatique.</p>
+            <div class="row g-3 mb-3">
+                <label class="col-md">Ligne / consultation
+                    <select class="form-select" name="ligneId">
+                        <option th:each="ligne : ${dossier.lignes()}" th:if="${ligne.isEligible()}"
+                                th:value="${ligne.id()}" th:text="|${ligne.id()} — ${ligne.libelle()}|"></option>
+                    </select>
+                </label>
+                <label class="col-md">Montant modifié
+                    <input class="form-control" name="valeur" type="number" min="0" step="any">
+                </label>
+                <label class="col-md" th:if="${type == 'PRESTATION'}">Quantité modifiée
+                    <input class="form-control" name="quantite" type="number" min="0" step="any">
+                </label>
+            </div>
+            <label class="mb-3">Motif (obligatoire pour rejeter)
+                <textarea class="form-control" name="motif" maxlength="500" rows="2"></textarea>
+            </label>
+            <div class="row g-3 mb-3">
+                <label class="col-md">Login administrateur
+                    <input class="form-control" name="login" autocomplete="username" maxlength="100" required>
+                </label>
+                <label class="col-md">Mot de passe
+                    <input class="form-control" name="motDePasse" type="password" autocomplete="current-password" maxlength="256" required>
+                </label>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-primary" name="action" value="CORRIGER">Confirmer la correction</button>
+                <button class="btn btn-outline-danger" name="action" value="REJETER"
+                        th:text="${type == 'PRESTATION' ? 'Rejeter la ligne sélectionnée' : 'Rejeter la consultation'}"></button>
+                <button th:if="${type == 'PRESTATION'}" class="btn btn-danger" name="action" value="TOUT_REJETER"
+                        th:text="|Tout rejeter : ${dossier.eligibles()} ligne(s)|"></button>
+            </div>
+            <small th:if="${type == 'PRESTATION'}" class="text-muted mt-2"
+                   th:text="|${dossier.lignes().size() - dossier.eligibles()} ligne(s) resteront inchangées lors du rejet groupé.|"></small>
+        </form>
+        <details th:unless="${dossier.traces().isEmpty()}" class="card card-body mb-3">
+            <summary>Dernières interventions (100 lignes maximum)</summary>
+            <div th:each="trace : ${dossier.traces()}" class="border-top mt-2 pt-2">
+                <strong th:text="|${trace.date()} · ${trace.operateur()} · ${trace.action()} · #${trace.ligne()}|"></strong>
+                <div th:text="${trace.motif()}"></div>
+                <details><summary>Voir avant / après</summary>
+                    <pre class="text-wrap" th:text="|Avant : ${trace.avant()}|"></pre>
+                    <pre class="text-wrap" th:text="|Après : ${trace.apres()}|"></pre>
+                </details>
+            </div>
+        </details>
+    </div>
+</section>
+</th:block>
+</body>
+</html>

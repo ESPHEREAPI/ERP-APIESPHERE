@@ -37,7 +37,7 @@
         <div class="input-group input-group-sm">
           <span class="input-group-addon"><i class="fa fa-hospital-o"></i></span>
           <input type="text" class="form-control"
-                 [(ngModel)]="filtrePrestataire"
+                 [(ngModel)]="filtrePrestataire" [disabled]="isPrestataire"
                  placeholder="{{ 'prestataire' | translate }}"
                  (keyup)="onFiltreTexteChange()">
         </div>

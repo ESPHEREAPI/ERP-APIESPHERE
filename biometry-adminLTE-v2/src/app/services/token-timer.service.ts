@@ -1,3 +1,4 @@
+import { NavigationTraceService } from './navigation-trace.service';
 import { Injectable, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, interval, Subscription } from 'rxjs';
@@ -22,7 +23,7 @@ export class TokenTimerService implements OnDestroy {
   private tick$!: Subscription;
   private dejaDeconnecte = false;
 
-  constructor(private authService: AuthService, private router: Router) {
+  constructor(private authService: AuthService, private router: Router, private trace: NavigationTraceService) {
     // Premier calcul après injection
     this.status$.next(this.calculerStatus());
 
@@ -33,6 +34,7 @@ export class TokenTimerService implements OnDestroy {
 
       if (status.niveau === 'expire' && !this.dejaDeconnecte) {
         this.dejaDeconnecte = true;
+        this.trace.cause('token-expired');
         this.authService.logout().subscribe(() => {
           this.router.navigate(['/login'], {
             queryParams: { raison: 'session_expiree' }

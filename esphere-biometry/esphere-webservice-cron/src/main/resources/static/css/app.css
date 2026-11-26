@@ -207,3 +207,15 @@ body {
     font-weight: 700;
     line-height: 1;
 }
+
+/* ── Impression / PDF ───────────────────────────────────────────────── */
+.print-only { display: none; }
+
+@media print {
+    .no-print, nav.navbar, .sidebar, footer { display: none !important; }
+    .print-only { display: block !important; }
+    body { background: white !important; }
+    .card { box-shadow: none !important; border: 1px solid #dee2e6 !important; }
+    .btn { display: none !important; }
+    pre.echec-detail { max-height: none !important; overflow: visible !important; }
+}

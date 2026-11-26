@@ -29,6 +29,9 @@ import { ResiliationComponent } from './features/certificates/resiliation/resili
 import { HistoriqueSuspensionsComponent } from './features/historique/historique-suspensions/historique-suspensions.component';
 import { HistoriqueAnnulationsComponent } from './features/historique/historique-annulations/historique-annulations.component';
 import { HistoriqueResiliationsComponent } from './features/historique/historique-resiliations/historique-resiliations.component';
+import { ModuleHomeComponent } from './features/module-home/module-home.component';
+import { UnderConstructionComponent } from './features/module-home/under-construction.component';
+import { PostesTravailComponent } from './features/administration/postes-travail/postes-travail.component';
 
 
 export const routes: Routes = [
@@ -229,7 +232,11 @@ export const routes: Routes = [
             data: { profilsAutorises: ['CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'] }
           },
         ]
-      }
+      },
+
+      { path: 'module/:code',              component: ModuleHomeComponent,        canActivate: [AuthGuard] },
+      { path: 'module/admin/item/ADM01',   component: PostesTravailComponent,     canActivate: [AuthGuard] },
+      { path: 'module/:code/item/:itemCode', component: UnderConstructionComponent, canActivate: [AuthGuard] },
 
       //{ path: 'settings/general', component: GeneralSettingsComponent },
       // { path: 'settings/security', component: SecuritySettingsComponent },

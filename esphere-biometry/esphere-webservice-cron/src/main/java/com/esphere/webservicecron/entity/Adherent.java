@@ -75,4 +75,17 @@ public class Adherent {
     // statut : 1 = actif | -1 = inactif
     @Column(name = "statut", nullable = false)
     private String statut;
+
+    // bloque : 0 = normal | 1 = bloqué suite non-paiement prime (action police)
+    @Column(name = "bloque", nullable = false)
+    private Boolean bloque = false;
+
+    @Column(name = "bloque_par")
+    private String bloquePar;
+
+    @Column(name = "date_blocage")
+    private java.time.LocalDateTime dateBlocage;
+
+    @Column(name = "raison_blocage")
+    private String raisonBlocage;
 }

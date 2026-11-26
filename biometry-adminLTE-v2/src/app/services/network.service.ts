@@ -1,3 +1,4 @@
+import { NavigationTraceService } from './navigation-trace.service';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, fromEvent, map, merge, Observable } from 'rxjs';
@@ -9,7 +10,7 @@ export class NetworkService {
 
    private onlineStatus$ = new BehaviorSubject<boolean>(navigator.onLine);
   
-  constructor(private router: Router) {
+  constructor(private router: Router, private trace: NavigationTraceService) {
     this.initNetworkMonitoring();
   }
 
@@ -30,6 +31,7 @@ export class NetworkService {
         const currentUrl = this.router.url;
         // Ne rediriger que si on n'est pas déjà sur une page d'erreur
         if (!this.shouldSkipRedirection(currentUrl)) {
+          this.trace.cause('network-offline');
           this.router.navigate(['/network-error'], {
             state: { previousUrl: currentUrl }
           });

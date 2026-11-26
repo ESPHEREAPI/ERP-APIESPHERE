@@ -56,7 +56,7 @@ List<ExamenDTO> listeExamen(@Param("annee") int currentyear);
             ON l.prestation_id = p.id
         INNER JOIN dbx45ty_visite vi 
             ON p.visite_id = vi.id
-        WHERE vi.prestataire_id = :prestataireId
+        WHERE p.prestataire_id = :prestataireId
           AND l.etat             = :etat
           AND p.nature_prestation='ordonnance'
         """, nativeQuery = true)
@@ -72,7 +72,7 @@ List<ExamenDTO> listeExamen(@Param("annee") int currentyear);
             ON l.prestation_id = p.id
         INNER JOIN dbx45ty_visite vi 
             ON p.visite_id = vi.id
-        WHERE vi.prestataire_id = :prestataireId
+        WHERE p.prestataire_id = :prestataireId
           AND l.etat            = :etat
           AND p.nature_prestation='examen'
         """, nativeQuery = true)

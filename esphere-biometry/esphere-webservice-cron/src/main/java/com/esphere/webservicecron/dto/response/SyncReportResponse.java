@@ -14,7 +14,10 @@ import java.util.List;
 public class SyncReportResponse {
     private int nbTraites;
     private int nbEchecs;
-    /** Identifiants des enregistrements traités avec succès (créés ou mis à jour). */
+    private int nbCreations;
+    private int nbMisAJour;
+    private int nbDesactives;
+    /** Detail des enregistrements traites avec succes (crees ou mis a jour). Limite a MAX_DETAILS lignes. */
     private List<String> lignesTraitees;
     private List<String> lignesEnEchec;
 }

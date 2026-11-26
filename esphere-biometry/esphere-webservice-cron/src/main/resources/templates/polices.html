@@ -14,15 +14,25 @@
             </p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-primary-subtle text-primary fs-6" th:text="${#lists.size(polices)} + ' polices'">0 polices</span>
+            <span class="badge bg-primary-subtle text-primary fs-6" th:text="|${#lists.size(polices)} / ${totalPolices} polices|">0 polices</span>
             <button class="btn btn-outline-secondary" onclick="location.reload()">
                 <i class="bi bi-arrow-clockwise me-1"></i>Actualiser
             </button>
         </div>
     </div>
 
+    <form method="get" th:action="@{/webservice/dashboard/polices}" class="card card-body mb-3">
+        <label class="form-label fw-semibold" for="recherchePolice">Rechercher une police</label>
+        <div class="d-flex flex-wrap gap-2">
+            <input id="recherchePolice" name="q" type="search" class="form-control w-auto flex-grow-1"
+                   th:value="${q}" placeholder="Numéro de police ou nom du souscripteur">
+            <button type="submit" class="btn btn-primary">Rechercher</button>
+            <a th:if="${!q.isEmpty()}" th:href="@{/webservice/dashboard/polices}" class="btn btn-outline-secondary">Réinitialiser</a>
+        </div>
+    </form>
+
     <div th:if="${#lists.isEmpty(polices)}" class="alert alert-info">
-        <i class="bi bi-info-circle me-2"></i>Aucune police trouvee. Lancez d'abord un import adherent.
+        <i class="bi bi-info-circle me-2"></i><span th:text="${q.isEmpty() ? 'Aucune police disponible.' : 'Aucune police ne correspond à votre recherche.'}"></span>
     </div>
 
     <div class="row g-3">
@@ -32,10 +42,10 @@
                 <div class="card police-card border-0 shadow-sm h-100"
                      th:classappend="${p.statut == 'ACTIF'} ? 'police-card--actif' : 'police-card--desactif'">
                     <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                             <div>
-                                <div class="fw-bold text-truncate" style="max-width: 220px;"
-                                     th:text="${p.souscripteur != null ? p.souscripteur : 'Souscripteur inconnu'}">Souscripteur</div>
+                                <div class="fw-bold text-break"
+                                     th:text="${p.souscripteur != null and !p.souscripteur.isBlank() ? p.souscripteur : 'Souscripteur inconnu'}">Souscripteur</div>
                                 <code class="small" th:text="${p.police}">police</code>
                             </div>
                             <span class="badge" th:classappend="${p.statut == 'ACTIF'} ? 'text-bg-primary' : 'text-bg-danger'"

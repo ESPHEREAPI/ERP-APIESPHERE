@@ -4,6 +4,7 @@ import { OrganizationInfo } from "./OrganizationInfo";
 import { ProductionRef } from "./ProductionRef";
 
 export interface CertificateInfo {
+  child_certificate?: ChildCertificateInfo | null;
   production:          ProductionRef;
   reference:           string;
   organization:        OrganizationInfo;
@@ -21,4 +22,12 @@ export interface CertificateInfo {
   starts_at:           string;
   ends_at:             string;
   printed_at:          string | null;
+}
+export interface ChildCertificateInfo {
+  reference: string;
+  certificate_type?: CodeName | null;
+  state: string | { name: string; label: string; valid?: boolean; verdict?: string };
+  download_link: string;
+  starts_at: string;
+  ends_at: string;
 }

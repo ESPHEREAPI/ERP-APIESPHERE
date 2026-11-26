@@ -34,6 +34,7 @@ import org.springframework.http.HttpStatus;
 public class ValidationController {
 
     private final ValidationService validationService;
+    private final com.esphere.validation.security.PrestationAccess access;
     private final ConsommationService consommationService;
    
     private final MedicamentService medicamentService;
@@ -48,6 +49,7 @@ public class ValidationController {
     // GET /validations/consultations/en-attente
     @GetMapping("/consultations/en-attente")
     public ResponseEntity<List<ConsultationEnAttenteResponse>> getConsultationsEnAttente() {
+        access.requireStaff();
         return ResponseEntity.ok(validationService.getConsultationsEnAttente());
     }
 
@@ -55,6 +57,7 @@ public class ValidationController {
     @GetMapping("/consultations/en-attente/prestataire/{prestataireId}")
     public ResponseEntity<List<ConsultationEnAttenteResponse>> getConsultationsEnAttenteByPrestataire(
             @PathVariable String prestataireId) {
+        prestataireId = access.scope(prestataireId);
         return ResponseEntity.ok(
                 validationService.getConsultationsEnAttenteByPrestataire(prestataireId));
     }
@@ -72,6 +75,7 @@ public class ValidationController {
             @RequestParam(required = false) String nomAyantDroit,
             @RequestParam(required = false) String dateMin,
             @RequestParam(required = false) String dateMax) {
+        prestataireId = access.scope(prestataireId);
         return ResponseEntity.ok(
                 validationService.getConsultationsPaginees(
                         page, size, prestataireId, etat,typeConsultation,souscripteur,nomAdherent,nomAyantDroit, dateMin, dateMax));
@@ -81,6 +85,7 @@ public class ValidationController {
     @GetMapping("/consultations/{id}")
     public ResponseEntity<ConsultationEnAttenteResponse> getConsultationById(
             @PathVariable Integer id) {
+        access.consultation(id);
         return ResponseEntity.ok(validationService.getConsultationById(id));
     }
 
@@ -89,12 +94,14 @@ public class ValidationController {
     public ResponseEntity<ConsultationEnAttenteResponse> validerConsultation(
             @PathVariable Integer id,
             @Valid @RequestBody ValidationConsultationRequest request) {
+        access.requireStaff();
         return ResponseEntity.ok(validationService.validerConsultation(id, request));
     }
 
     // PUT /validations/consultations/{id}/encaisser
     @PutMapping("/consultations/{id}/encaisser")
     public ResponseEntity<Void> encaisserConsultation(@PathVariable Integer id) {
+        access.consultation(id);
         validationService.encaisserConsultation(id);
         return ResponseEntity.noContent().build();
     }
@@ -103,12 +110,14 @@ public class ValidationController {
     // GET /validations/prestations/{id}/bon
     @GetMapping("/prestations/{id}/bon")
     public ResponseEntity<PrestationBonResponse> getPrestationBon(@PathVariable Integer id) {
+        access.prestation(id);
         return ResponseEntity.ok(validationService.getPrestationBon(id));
     }
 
     // GET /validations/lignes/en-attente
     @GetMapping("/lignes/en-attente")
     public ResponseEntity<List<LigneEnAttenteResponse>> getLignesEnAttente() {
+        access.requireStaff();
         return ResponseEntity.ok(validationService.getLignesEnAttente());
     }
 
@@ -116,6 +125,7 @@ public class ValidationController {
     @GetMapping("/lignes/en-attente/prestataire/{prestataireId}")
     public ResponseEntity<List<LigneEnAttenteResponse>> getLignesEnAttenteByPrestataire(
             @PathVariable String prestataireId) {
+        prestataireId = access.scope(prestataireId);
         return ResponseEntity.ok(
                 validationService.getLignesEnAttenteByPrestataire(prestataireId));
     }
@@ -124,6 +134,7 @@ public class ValidationController {
     @GetMapping("/lignes/prestation/{prestationId}")
     public ResponseEntity<List<LigneEnAttenteResponse>> getLignesByPrestation(
             @PathVariable Integer prestationId) {
+        access.prestation(prestationId);
         return ResponseEntity.ok(validationService.getLignesByPrestation(prestationId));
     }
 
@@ -132,12 +143,14 @@ public class ValidationController {
     public ResponseEntity<LigneEnAttenteResponse> validerLigne(
             @PathVariable Integer id,
             @Valid @RequestBody ValidationLigneRequest request) {
+        access.requireStaff();
         return ResponseEntity.ok(validationService.validerLigne(id, request));
     }
 
     // PUT /validations/lignes/{id}/encaisser
     @PutMapping("/lignes/{id}/encaisser")
     public ResponseEntity<Void> encaisserLigne(@PathVariable Integer id) {
+        access.ligne(id);
         validationService.encaisserLigne(id);
         return ResponseEntity.noContent().build();
     }
@@ -161,6 +174,7 @@ public class ValidationController {
             @RequestParam(required = false) String adherent,
             @RequestParam(required = false) String ayantDroit,
             @RequestParam(required = false) String etat) {
+        prestataireId = access.scope(prestataireId);
         return ResponseEntity.ok(
                 validationService.getPrestationsPaginees(
                         page, size, nature,
@@ -186,6 +200,8 @@ public ResponseEntity<VisiteInfoResponse> getVisiteInfo(
 @PostMapping("/consultations")
 public ResponseEntity<ConsultationEnAttenteResponse> soumettreConsultation(
         @RequestBody ConsultationSoumissionRequest request) {
+        request.setPrestataireId(access.scope(request.getPrestataireId()));
+        access.consultationVisit(request.getVisiteId());
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(validationService.soumettreConsultation(request));
 }
@@ -260,6 +276,7 @@ public ResponseEntity<ConsultationEnAttenteResponse> soumettreConsultation(
 @PostMapping("/prestations")
 public ResponseEntity<Map<String, Integer>> soumettrePrestation(
         @RequestBody PrestationSoumissionRequest request) {
+        request.setPrestataireId(access.scope(request.getPrestataireId()));
     Integer prestationId = validationService.soumettrePrestation(request);
     return ResponseEntity.status(HttpStatus.CREATED)
             .body(Map.of("prestationId", prestationId));
@@ -276,6 +293,7 @@ public ResponseEntity<Map<String, Integer>> soumettrePrestation(
 public ResponseEntity<Map<String, Long>>
 getAEncaisserByPrestataire(
         @PathVariable String prestataireId) {
+        prestataireId = access.scope(prestataireId);
 
     long consultations = consultationRepository
         .countByPrestataireAndEtat(
@@ -322,6 +340,7 @@ public ResponseEntity<Map<String, Object>> getTaux(
     // ── REJET DOCUMENT → rejeter toutes les prestations ──────────
     @PostMapping("/rejet-document")
     public ResponseEntity<Map<String, Object>> rejetDocument(@RequestBody Map<String, String> body) {
+        access.requireStaff();
         String visiteId    = body.get("visiteId");
         String commentaire = body.get("commentaire");
         int count = validationService.rejeterParDocument(visiteId, commentaire);

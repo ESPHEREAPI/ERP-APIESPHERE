@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Rapport d’activité - ESPHERE</title>
+    <style>
+        @page { size: A4 portrait; margin: 16mm 14mm 18mm;
+            @bottom-left { content: "ESPHERE · Rapport d’activité · Usage interne"; font: 8pt Arial; color: #596579; }
+            @bottom-right { content: "Page " counter(page) " / " counter(pages); font: 8pt Arial; color: #596579; }
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #e9edf2; color: #182333; font: 10pt/1.45 Arial, sans-serif; }
+        .document { background: white; width: 210mm; margin: 24px auto; padding: 16mm 14mm 18mm; box-shadow: 0 2px 15px #cbd2dc; }
+        .outils { max-width: 210mm; margin: 20px auto 0; display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+        .outils button { padding: 10px 18px; border: 0; background: #253f67; color: white; border-radius: 4px; cursor: pointer; font: inherit; }
+        .outils a { color: #253f67; }
+        .marque { display: flex; justify-content: space-between; border-bottom: 2px solid #253f67; padding-bottom: 10px; margin-bottom: 18px; }
+        .marque strong { color: #253f67; font-size: 18pt; letter-spacing: 1.2px; }
+        .marque span { font-size: 8.5pt; color: #596579; text-align: right; }
+        .categorie { font-size: 8pt; text-transform: uppercase; letter-spacing: 1px; color: #596579; margin: 0 0 4px; }
+        h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 16px; color: #253f67; }
+        h2 { font-size: 12pt; color: #253f67; margin: 22px 0 8px; break-after: avoid; }
+        h3 { font-size: 10pt; margin: 16px 0 6px; break-after: avoid; }
+        p { margin: 7px 0; orphans: 3; widows: 3; }
+        .metadonnees { border-top: 1px solid #d8dfe8; border-bottom: 1px solid #d8dfe8; padding: 8px 0; margin-bottom: 18px; }
+        .metadonnees p { margin: 3px 0; }
+        .label { display: inline-block; width: 31mm; color: #596579; }
+        .note { font-size: 8.5pt; color: #596579; }
+        .vide { padding: 12px; border-left: 3px solid #9caec5; background: #f3f6fa; }
+        table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; table-layout: fixed; font-size: 9pt; }
+        th, td { text-align: left; vertical-align: top; padding: 8px 7px; border-bottom: 1px solid #d8dfe8; overflow-wrap: anywhere; }
+        th { font-weight: bold; background: #edf1f7; color: #253f67; border-top: 1px solid #c0ccdb; }
+        thead { display: table-header-group; } tr { break-inside: avoid; }
+        .chiffre { text-align: right; font-variant-numeric: tabular-nums; }
+        .bilan td:first-child { width: 70%; }
+        .bilan td:last-child { font-weight: bold; text-align: right; }
+        .sous-texte { display: block; color: #596579; font-size: 8pt; margin-top: 3px; }
+        .annexe { break-before: page; }
+        .annexe article { break-inside: avoid; border-bottom: 1px solid #d8dfe8; padding: 12px 0; }
+        .annexe article h3 { margin-top: 0; }
+        .fin { border-top: 1px solid #253f67; margin-top: 24px; padding-top: 8px; color: #596579; font-size: 8pt; }
+        @media print {
+            body { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+            .outils { display: none; }
+            .document { width: auto; padding: 0; margin: 0; box-shadow: none; }
+            a { color: inherit; text-decoration: none; }
+        }
+    </style>
+</head>
+<body>
+<div class="outils"><a th:href="@{/webservice/dashboard/rapport-activite(volet=${volet},debut=${debut},fin=${fin},police=${police},agent=${agent})}">Retour au rapport</a><a th:if="${volet == 'sante'}" th:href="@{/webservice/dashboard/rapport-activite/acte}" target="_blank" rel="noopener">Fiche détaillée d’une prestation</a><button type="button" onclick="window.print()">Imprimer / Enregistrer en PDF</button></div>
+<main class="document">
+    <header class="marque"><strong>ESPHERE</strong><span>Rapport de gestion<br>Usage interne</span></header>
+    <p class="categorie">Rapport d’activité</p>
+    <h1 th:text="${volet == 'sante' ? 'Délai de réponse du service santé' : volet == 'types' ? 'Configuration des prestations' : volet == 'synchronisations' ? 'Suivi des synchronisations' : 'Journal des actions'}"></h1>
+    <div class="metadonnees">
+        <p><span class="label">Édité le</span><strong th:text="${dateEdition}"></strong> <span class="note">(heure du Cameroun)</span></p>
+        <p th:unless="${volet == 'types'}"><span class="label">Période étudiée</span><strong th:text="|Du ${#temporals.format(debut, 'dd/MM/yyyy')} au ${#temporals.format(fin, 'dd/MM/yyyy')} inclus|"></strong></p>
+        <p th:if="${volet == 'types'}"><span class="label">Situation</span><strong>Configuration actuelle à la date d’édition</strong></p>
+        <p><span class="label">Périmètre</span><strong th:text="${volet == 'journal' || police == null ? 'Toutes les polices' : 'Police ' + police}"></strong></p>
+        <p th:if="${volet == 'sante'}"><span class="label" th:text="${agent == null ? 'Synthèse' : 'Agent'}"></span><strong th:text="${agent == null ? 'Tous les agents du périmètre sélectionné' : agentNom}"></strong></p>
+    </div>
+    <p th:if="${erreur != null}" class="vide" th:text="${erreur}"></p>
+    <div th:if="${rapportDisponible == true}">
+        <section th:if="${volet == 'sante'}">
+            <h2>1. Bilan de la période</h2>
+            <p class="note">Actes soumis pendant la période, selon leur situation actuelle. Délai entre la soumission du prestataire et la dernière validation ou le dernier rejet enregistré.</p>
+            <p class="vide" th:if="${sante.valides() + sante.rejetes() + sante.attente() == 0}">Aucun acte soumis pendant cette période pour le périmètre sélectionné.</p>
+            <table class="bilan" th:unless="${sante.valides() + sante.rejetes() + sante.attente() == 0}"><thead><tr><th>Indicateur</th><th class="chiffre">Résultat</th></tr></thead><tbody>
+                <tr><td>Actes validés, y compris ceux ensuite encaissés</td><td th:text="${sante.valides()}"></td></tr>
+                <tr><td>Actes rejetés</td><td th:text="${sante.rejetes()}"></td></tr>
+                <tr th:if="${agent == null}"><td>Actes encore en attente d’une décision</td><td th:text="${sante.attente()}"></td></tr>
+                <tr><td>Délai moyen de réponse sur les actes traités</td><td th:text="${sante.moyenne()}"></td></tr>
+            </tbody></table>
+            <h2 th:unless="${sante.agents().isEmpty()}">2. Résultats par agent</h2>
+            <table th:unless="${sante.agents().isEmpty()}"><colgroup><col style="width:34%"><col style="width:11%"><col style="width:11%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>Agent</th><th class="chiffre">Validés</th><th class="chiffre">Rejetés</th><th>Délai moyen</th><th>Délai maximal</th></tr></thead><tbody>
+                <tr th:each="a : ${sante.agents()}"><td><strong th:text="${a.nom()}"></strong><span class="sous-texte" th:if="${a.sansDate() > 0}" th:text="|${a.sansDate()} délai(s) non calculable(s)|"></span></td><td class="chiffre" th:text="${a.valides()}"></td><td class="chiffre" th:text="${a.rejetes()}"></td><td th:text="${a.moyenne()}"></td><td th:text="${a.maximum()}"></td></tr>
+            </tbody></table>
+            <p class="note">Les actes en attente sont exclus des moyennes. Les délais incluent les nuits et les week-ends : ils ne représentent pas le temps de travail effectif. Chaque consultation et chaque ligne d’examen ou d’ordonnance compte pour un acte. L’encaissement ne rallonge pas le délai.</p>
+            <p class="note" th:if="${sante.sansDate() > 0}" th:text="|${sante.sansDate()} acte(s) traité(s) sont exclus des moyennes pour date absente ou incohérente.|"></p>
+            <section th:if="${annexe == true and !sante.details().isEmpty()}" class="annexe">
+                <p class="categorie">Annexe justificative</p><h2>Détail des actes</h2>
+                <p th:text="|Page de résultats ${sante.page() + 1} sur ${sante.pages()} - ${sante.details().size()} acte(s) reproduit(s) sur ${sante.detailsTotal()} pour la sélection.|"></p>
+                <p class="note">Cette annexe reproduit uniquement la page sélectionnée dans l’application. Elle n’est pas une liste exhaustive si plusieurs pages de résultats existent.</p>
+                <p class="note" th:if="${agent != null}">La synthèse et cette annexe sont limitées à l’agent indiqué dans l’en-tête.</p>
+                <article th:each="d : ${sante.details()}"><h3 th:text="|${d.type_acte} n° ${d.id} - ${d.libelle ?: 'Libellé non renseigné'}|"></h3>
+                    <p><strong>Malade : </strong><span th:text="${d.malade ?: 'Non renseigné'}"></span><br><strong>Prestataire : </strong><span th:text="${d.prestataire ?: 'Non renseigné'}"></span></p>
+                    <p><strong>Police : </strong><span th:text="${d.police ?: 'Non renseignée'}"></span> · <span th:text="${d.souscripteur ?: 'Souscripteur non renseigné'}"></span><br><strong>Visite : </strong><span th:text="${d.code_court ?: 'Non renseignée'}"></span></p>
+                    <p><strong>Agent : </strong><span th:text="${d.agent_nom}"></span> · <span th:text="${d.etatLisible}"></span><br><strong>Soumission : </strong><span th:text="${d.soumissionLisible}"></span><br><strong>Décision : </strong><span th:text="${d.decisionLisible}"></span><br><strong>Délai : </strong><span th:text="${d.duree}"></span></p>
+                    <p class="outils" th:if="${d['dossier_id'] != null}"><a target="_blank" rel="noopener" th:href="@{/webservice/dashboard/rapport-activite/acte(type=${d['type_dossier']},id=${d['dossier_id']})}">Ouvrir la fiche complète du dossier pour impression</a></p>
+                </article>
+            </section>
+        </section>
+        <section th:if="${volet == 'types'}">
+            <p th:if="${controleTypes == null}" class="vide">Aucune police sélectionnée. Renseignez un numéro de police dans l’application.</p>
+            <div th:if="${controleTypes != null}" th:with="b=${controleTypes}">
+                <p><strong>Souscripteur : </strong><span th:text="${b.souscripteur() ?: 'Non renseigné'}"></span></p>
+                <p th:if="${b.groupes().isEmpty()}" class="vide">Aucun groupe connu : comparaison impossible.</p>
+                <div th:unless="${b.groupes().isEmpty()}">
+                    <h2>1. Synthèse de la configuration</h2>
+                    <table class="bilan"><thead><tr><th>Indicateur</th><th class="chiffre">Nombre</th></tr></thead><tbody><tr><td>Types présents dans au moins un groupe</td><td th:text="${b.configures()}"></td></tr><tr><td>Types absents de tous les groupes</td><td th:text="${b.absents().size()}"></td></tr><tr><td>Types présents dans certains groupes seulement</td><td th:text="${b.partiels().size()}"></td></tr></tbody></table>
+                    <p class="note" th:text="|Groupes comparés : ${#strings.listJoin(b.groupes(), ', ')}. Correspondances de codes identiques à celles de l’import ORASS.|"></p>
+                    <h2>2. Types absents de toute la police</h2>
+                    <p th:if="${b.absents().isEmpty()}">Aucun type absent de tous les groupes.</p>
+                    <table th:unless="${b.absents().isEmpty()}"><colgroup><col style="width:20%"><col style="width:80%"></colgroup><thead><tr><th>Code</th><th>Type de prestation</th></tr></thead><tbody><tr th:each="t : ${b.absents()}"><td th:text="${t.code()}"></td><td th:text="${t.libelle()}"></td></tr></tbody></table>
+                    <h2 th:unless="${b.partiels().isEmpty()}">3. Différences entre groupes</h2>
+                    <table th:unless="${b.partiels().isEmpty()}"><thead><tr><th>Type / Code</th><th>Groupes présents</th><th>Groupes absents</th></tr></thead><tbody><tr th:each="t : ${b.partiels()}"><td><span th:text="${t.libelle()}"></span><span class="sous-texte" th:text="${t.code()}"></span></td><td th:text="${t.groupesPresents()}"></td><td th:text="${t.groupesAbsents()}"></td></tr></tbody></table>
+                </div>
+                <p th:if="${b.sansGroupe() > 0}" class="note" th:text="|${b.sansGroupe()} adhérent(s) sans groupe renseigné ne peuvent pas être vérifiés par groupe.|"></p>
+                <p class="note">Une absence de configuration peut être prévue au contrat. Un taux à zéro reste une configuration présente. Ce contrôle ne modifie aucune donnée.</p>
+            </div>
+        </section>
+        <section th:if="${volet == 'synchronisations'}">
+            <h2>Passages automatiques et résultats par police</h2>
+            <p th:if="${couverturePolices.isEmpty()}" class="vide">Aucun passage automatique enregistré pour cette période.</p>
+            <table th:unless="${couverturePolices.isEmpty()}"><thead><tr><th>Date / Passage</th><th>Traitement</th><th>Police</th><th>Contrôlés / Erreurs</th><th>Résultat</th></tr></thead><tbody><tr th:each="c : ${couverturePolices}">
+                <td><span th:text="${#temporals.format(c.date_debut, 'dd/MM/yyyy HH:mm')}"></span><span class="sous-texte" th:text="|N° ${c.id}|"></span></td><td th:text="${#strings.replace(c.type_synchronisation, '_', ' ')}"></td><td th:text="${c.police ?: 'Non renseignée'}"></td><td th:text="|${c.nb_controles ?: '—'} / ${c.nb_erreurs ?: '—'}|"></td><td th:switch="${c.couverture}"><span th:case="'CONTROLEE'">Contrôlée</span><span th:case="'ECHEC'">Erreur</span><span th:case="'EXECUTION_INCOMPLETE'">Passage incomplet</span><span th:case="'AUCUNE_LIGNE_TRAITEE'">Aucune ligne traitée</span><span th:case="*">Détail non disponible</span></td>
+            </tr></tbody></table>
+            <p class="note">Les anciens passages peuvent ne pas disposer d’un détail par police. L’absence de ligne traitée n’est pas une preuve d’erreur. Ce contrôle ne certifie pas l’exhaustivité de la liste ORASS reçue.</p>
+        </section>
+        <section th:if="${volet == 'journal'}">
+            <h2>Bilan des événements enregistrés</h2><table class="bilan"><tbody><tr><td>Passages de synchronisation</td><td th:text="${synchronisations}"></td></tr><tr><td>Actions manuelles de gestion</td><td th:text="${actionsGestion}"></td></tr><tr><td>Lignes d’acte corrigées ou rejetées</td><td th:text="${lignesActes}"></td></tr><tr><td>Désactivations comptabilisées</td><td th:text="${desactivations}"></td></tr></tbody></table>
+            <h2 th:unless="${evenements.isEmpty()}">Détail chronologique</h2><p th:if="${evenements.isEmpty()}" class="vide">Aucun événement enregistré pendant cette période.</p>
+            <table th:unless="${evenements.isEmpty()}"><thead><tr><th>Date</th><th>Catégorie / Action</th><th>Référence</th><th>Résultat</th></tr></thead><tbody><tr th:each="e : ${evenements}"><td th:text="${#temporals.format(e.date(), 'dd/MM/yyyy HH:mm')}"></td><td><span th:text="${e.categorie()}"></span><span class="sous-texte" th:text="${#strings.replace(e.action(), '_', ' ')}"></span></td><td><span th:text="${e.reference() ?: '—'}"></span><span class="sous-texte" th:if="${e.executionId() != null}" th:text="|Passage n° ${e.executionId()}|"></span></td><td th:text="${e.resultat()}"></td></tr></tbody></table>
+        </section>
+    </div>
+    <p class="fin">Document établi à partir des données enregistrées dans ESPHERE au moment de l’édition.</p>
+</main>
+</body>
+</html>

@@ -48,20 +48,13 @@ public class SynchronisationService {
     private final TypePrestationRepository typePrestationRepository;
     private final TauxPrestationRepository tauxPrestationRepository;
 
-    // Équivalent de IndexController::$tabEquiv (PHP)
-    private static final Map<String, String> TAB_EQUIV = Map.of(
-            "CG", "CS0", "CGJ", "CS0", "CGN", "CS0",
-            "CS", "CS1", "CSJ", "CS1", "CSN", "CS1",
-            "CP", "CS2", "CPJ", "CS2", "CPN", "CS2",
-            "ME01", "PH02"
-    );
 
-    private static final Set<String> CODES_ADHERENTS_TAUX_80 = Set.of(
-            "39_1017-2130000110", "38_1017-2130000110", "55_1017-2130000110",
-            "56_1017-2130000110", "57_1017-2130000110", "58_1017-2130000110",
-            "59_1017-2130000110", "202_1017-2130000110", "203_1017-2130000110",
-            "258_1017-2130000110"
-    );
+//    private static final Set<String> CODES_ADHERENTS_TAUX_80 = Set.of(
+//            "39_1017-2130000110", "38_1017-2130000110", "55_1017-2130000110",
+//            "56_1017-2130000110", "57_1017-2130000110", "58_1017-2130000110",
+//            "59_1017-2130000110", "202_1017-2130000110", "203_1017-2130000110",
+//            "258_1017-2130000110"
+//    );
 
     private static final Set<String> CODES_ADHERENTS_GROUPE_22 = Set.of(
             "226_1017-2130000084", "227_1017-2130000084", "228_1017-2130000084",
@@ -85,9 +78,9 @@ public class SynchronisationService {
             "2135_1017-2130000100", "3210_1017-2130000100"
     );
 
-    private static final Set<String> POLICES_TAUX_100 = Set.of(
-            "1017-2130000062", "1017-2130000084", "1017-2130000110"
-    );
+//    private static final Set<String> POLICES_TAUX_100 = Set.of(
+//            "1017-2130000062", "1017-2130000084", "1017-2130000110"
+//    );
 
     // ── 1. recupererDonneesAdherentAction ───────────────────────────────
 
@@ -96,17 +89,19 @@ public class SynchronisationService {
         AdherentExterneResponse reponse = fetchExterne("/get-liste-adherent", AdherentExterneResponse.class);
 
         if (reponse == null || reponse.getTabAdherent() == null) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of("Transaction non initialisee")).build();
         }
         if (reponse.getError() != null && !reponse.getError().isBlank()) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of(reponse.getError())).build();
         }
 
-        int traites = 0;
+        int traites = 0, creations = 0, mAJ = 0;
         List<String> echecs = new ArrayList<>();
         List<String> traitesDetail = new ArrayList<>();
+
+        Map<String, Optional<Adherent>> blocagesPolice = new HashMap<>();
 
         for (AdherentExterneDTO dto : reponse.getTabAdherent()) {
             try {
@@ -124,6 +119,15 @@ public class SynchronisationService {
                     adherent.setCodeAdherent(codeAdherent);
                     adherent.setEnrole("-1");
                     adherent.setImprime("-1");
+                    Optional<Adherent> blocage = blocagesPolice.computeIfAbsent(police,
+                            p -> adherentRepository.findFirstByPoliceAndBloque(p, true));
+                    if (blocage.isPresent()) {
+                        Adherent reference = blocage.get();
+                        adherent.setBloque(true);
+                        adherent.setBloquePar(reference.getBloquePar());
+                        adherent.setDateBlocage(reference.getDateBlocage());
+                        adherent.setRaisonBlocage(reference.getRaisonBlocage());
+                    }
                 }
 
                 adherent.setAssurePrincipal(trim(dto.getAssurePrincipal()));
@@ -135,6 +139,10 @@ public class SynchronisationService {
                 adherent.setVille(trim(dto.getVille()));
                 adherent.setSouscripteur(trim(dto.getSouscripteur()));
                 adherent.setPolice(police);
+                Short groupeSource = lireGroupeSource(dto.getGroupe());
+                if (groupeSource != null && !aGroupeException(adherent)) {
+                    adherent.setGroupe(groupeSource);
+                }
                 adherent.setNaissance(parseDate(dto.getNaissance()));
                 adherent.setEffetPolice(parseDate(dto.getEffetPolice()));
                 adherent.setEcheancePolice(parseDate(dto.getEcheancePolice()));
@@ -156,97 +164,147 @@ public class SynchronisationService {
                     default -> { /* pas d'override */ }
                 }
 
-                // Taux 80/100% pour la police ONCC 1017-2130000110
-                if ("1017-2130000110".equals(police)) {
-                    adherent.setTaux(CODES_ADHERENTS_TAUX_80.contains(codeAdherent) ? 80d : 100d);
-                }
+//                if ("1017-2130000110".equals(police)) {
+//                    adherent.setTaux(CODES_ADHERENTS_TAUX_80.contains(codeAdherent) ? 80d : 100d);
+//                }
 
                 if (nouveau) {
                     adherent.setStatut("1");
+                    creations++;
+                } else {
+                    mAJ++;
                 }
 
+                // Le blocage administratif reste prioritaire sur la source externe.
+                if (Boolean.TRUE.equals(adherent.getBloque())) {
+                    adherent.setStatut("-1");
+                }
                 adherentRepository.save(adherent);
+                SuiviPolicesService.controle(police);
                 traites++;
-                traitesDetail.add(codeAdherent + " (" + (nouveau ? "cree" : "maj")
-                        + ", " + adherent.getAssurePrincipal() + ")");
+                traitesDetail.add((nouveau ? "[CREE] " : "[MAJ]  ") + codeAdherent
+                        + " - " + adherent.getAssurePrincipal()
+                        + (adherent.getGroupe() == null ? " [GROUPE NON RENSEIGNE]" : ""));
             } catch (Exception e) {
                 log.error("Echec import adherent : {}", e.getMessage());
+                SuiviPolicesService.erreur(dto.getPolice());
                 echecs.add(dto.getCodeAssure() + " : " + e.getMessage());
             }
         }
 
-        return SyncReportResponse.builder().nbTraites(traites).nbEchecs(echecs.size())
+        return SyncReportResponse.builder()
+                .nbTraites(traites).nbEchecs(echecs.size())
+                .nbCreations(creations).nbMisAJour(mAJ)
                 .lignesTraitees(traitesDetail).lignesEnEchec(echecs).build();
     }
 
     // ── 2. recupererDonneesAyantDroitAction ─────────────────────────────
 
-    @Transactional
-    public SyncReportResponse importerAyantsDroit(String codeAdherentFiltre) {
+    // Pas de @Transactional sur la méthode externe : le fetchExterne() bloque
+    // sur HTTP et ne nécessite aucune connexion BD. Les saveAll() par lot
+    // s'appuient sur les transactions internes de Spring Data (courtes).
+    // Le paramètre policeFiltre filtre par numéro de police (ex: "1017-2130000100").
+    public SyncReportResponse importerAyantsDroit(String policeFiltre) {
         AyantDroitExterneResponse reponse = fetchExterne("/get-liste-ayant-droit", AyantDroitExterneResponse.class);
 
         if (reponse == null || reponse.getTabAyantDroit() == null) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of("Transaction non initialisee")).build();
         }
         if (reponse.getError() != null && !reponse.getError().isBlank()) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of(reponse.getError())).build();
         }
 
-        int traites = 0;
+        // Collecte les codes adhérents nécessaires → 1 requête groupée
+        Set<String> codesAdherentsBesoin = new HashSet<>();
+        Set<String> codesAyantsDroitBesoin = new HashSet<>();
+        for (AyantDroitExterneDTO dto : reponse.getTabAyantDroit()) {
+            String police = trim(dto.getPolice());
+            if (policeFiltre != null && !policeFiltre.equals(police)) continue;
+            String codeAdherent = trim(dto.getCodeAssure()) + "_" + police;
+            codesAdherentsBesoin.add(codeAdherent);
+            codesAyantsDroitBesoin.add(codeAdherent + "_" + trim(dto.getCodeAyantD()));
+        }
+
+        Map<String, Adherent> adherentsMap = findAllByIdEnLots(codesAdherentsBesoin, adherentRepository)
+                .stream().collect(java.util.stream.Collectors.toMap(Adherent::getCodeAdherent, a -> a));
+        Map<String, AyantDroit> existants = findAllByIdEnLots(codesAyantsDroitBesoin, ayantDroitRepository)
+                .stream().collect(java.util.stream.Collectors.toMap(AyantDroit::getCodeAyantDroit, a -> a));
+
+        int traites = 0, creations = 0, mAJ = 0;
         List<String> echecs = new ArrayList<>();
         List<String> traitesDetail = new ArrayList<>();
+        List<AyantDroit> lot = new ArrayList<>();
 
         for (AyantDroitExterneDTO dto : reponse.getTabAyantDroit()) {
             try {
                 String police = trim(dto.getPolice());
+                if (policeFiltre != null && !policeFiltre.equals(police)) continue;
                 String codeAdherent = trim(dto.getCodeAssure()) + "_" + police;
 
-                if (codeAdherentFiltre != null && !codeAdherentFiltre.equals(codeAdherent)) {
+                Adherent adherent = adherentsMap.get(codeAdherent);
+                if (adherent == null) {
+                    SuiviPolicesService.erreur(police);
                     continue;
                 }
 
-                Adherent adherent = adherentRepository.findById(codeAdherent).orElse(null);
-                if (adherent == null) {
-                    continue; // PHP : ignore si l'adhérent n'existe pas encore
-                }
-
                 String codeAyantDroit = codeAdherent + "_" + trim(dto.getCodeAyantD());
-
-                AyantDroit ayantDroit = ayantDroitRepository.findById(codeAyantDroit).orElse(null);
+                AyantDroit ayantDroit = existants.getOrDefault(codeAyantDroit, null);
                 boolean nouveau = ayantDroit == null;
                 if (nouveau) {
                     ayantDroit = new AyantDroit();
                     ayantDroit.setCodeAyantDroit(codeAyantDroit);
                     ayantDroit.setEnrole("-1");
+                    ayantDroit.setStatut("1");
+                    creations++;
+                } else {
+                    mAJ++;
                 }
 
                 ayantDroit.setNom(trim(dto.getAyantsDroits()));
                 ayantDroit.setSexe(trim(dto.getSexe()));
                 ayantDroit.setNaissance(parseDate(dto.getNaissance()));
                 ayantDroit.setLienPare(trim(dto.getLienpare()).replace(" ", ""));
-                if (notBlank(dto.getTelephone())) {
-                    ayantDroit.setTelephone(trim(dto.getTelephone()));
-                }
+                if (notBlank(dto.getTelephone())) ayantDroit.setTelephone(trim(dto.getTelephone()));
                 ayantDroit.setPolice(police);
                 ayantDroit.setAdherent(adherent);
 
-                if (nouveau) {
-                    ayantDroit.setStatut("1");
+                if (Boolean.TRUE.equals(adherent.getBloque())) {
+                    if (!Boolean.TRUE.equals(ayantDroit.getBloque())) {
+                        ayantDroit.setBloque(true);
+                        ayantDroit.setBloquePar(adherent.getBloquePar());
+                        ayantDroit.setDateBlocage(adherent.getDateBlocage());
+                        ayantDroit.setRaisonBlocage(adherent.getRaisonBlocage());
+                    }
+                    ayantDroit.setStatut("-1");
+                } else if (Boolean.TRUE.equals(ayantDroit.getBloque())) {
+                    ayantDroit.setStatut("-1");
                 }
 
-                ayantDroitRepository.save(ayantDroit);
+                lot.add(ayantDroit);
+                SuiviPolicesService.controle(police);
                 traites++;
-                traitesDetail.add(codeAyantDroit + " (" + (nouveau ? "cree" : "maj")
-                        + ", " + ayantDroit.getNom() + ")");
+                traitesDetail.add((nouveau ? "[CREE] " : "[MAJ]  ") + codeAyantDroit
+                        + " - " + trim(dto.getAyantsDroits()));
+
+                if (lot.size() >= 500) {
+                    ayantDroitRepository.saveAll(lot);
+                    lot.clear();
+                }
             } catch (Exception e) {
                 log.error("Echec import ayant droit : {}", e.getMessage());
+                SuiviPolicesService.erreur(dto.getPolice());
                 echecs.add(dto.getCodeAyantD() + " : " + e.getMessage());
             }
         }
+        if (!lot.isEmpty()) {
+            ayantDroitRepository.saveAll(lot);
+        }
 
-        return SyncReportResponse.builder().nbTraites(traites).nbEchecs(echecs.size())
+        return SyncReportResponse.builder()
+                .nbTraites(traites).nbEchecs(echecs.size())
+                .nbCreations(creations).nbMisAJour(mAJ)
                 .lignesTraitees(traitesDetail).lignesEnEchec(echecs).build();
     }
 
@@ -262,15 +320,15 @@ public class SynchronisationService {
         TauxPrestationExterneResponse reponse = fetchExterne("/get-liste-taux-prestation", TauxPrestationExterneResponse.class);
 
         if (reponse == null || reponse.getTabTauxPrestation() == null) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of("Transaction non initialisee")).build();
         }
         if (reponse.getError() != null && !reponse.getError().isBlank()) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of(reponse.getError())).build();
         }
 
-        int traites = 0;
+        int traites = 0, creations = 0, misesAJour = 0;
         List<String> echecs = new ArrayList<>();
         List<String> traitesDetail = new ArrayList<>();
 
@@ -285,6 +343,7 @@ public class SynchronisationService {
                 if (isBlank(codePres) || isBlank(codeInte) || isBlank(numePoli)
                         || isBlank(numeGrou) || isBlank(typConsu)) {
                     echecs.add("Ligne incomplete : " + ligne);
+                    SuiviPolicesService.erreur(isBlank(codeInte) || isBlank(numePoli) ? null : trim(codeInte) + "-" + trim(numePoli));
                     continue;
                 }
 
@@ -293,9 +352,7 @@ public class SynchronisationService {
                     continue;
                 }
 
-                if (TAB_EQUIV.containsKey(codePres)) {
-                    codePres = TAB_EQUIV.get(codePres);
-                }
+                codePres = CorrespondanceTypesPrestation.codeImport(codePres);
 
                 String tauxCouvBrut = strVal(ligne.get("TAUXCOUV"));
                 String valePlafBrut = strVal(ligne.get("VALEPLAF"));
@@ -315,6 +372,7 @@ public class SynchronisationService {
                         typePrestationRepository.save(typePrestation);
                     } catch (Exception e) {
                         log.error("Echec creation type prestation {} : {}", typePrestationId, e.getMessage());
+                        SuiviPolicesService.erreur(police);
                         echecs.add("TypePrestation " + typePrestationId + " : " + e.getMessage());
                     }
                 }
@@ -334,21 +392,25 @@ public class SynchronisationService {
                 tauxPrestation.setPlafond(isBlank(valePlafBrut) ? null : Float.valueOf(trim(valePlafBrut)));
 
                 // Taux ONCC force a 100%
-                if (POLICES_TAUX_100.contains(police)) {
-                    tauxPrestation.setTaux(100);
-                }
+//                if (POLICES_TAUX_100.contains(police)) {
+//                    tauxPrestation.setTaux(100);
+//                }
 
                 tauxPrestationRepository.save(tauxPrestation);
+                SuiviPolicesService.controle(police);
+                if (nouveau) creations++; else misesAJour++;
                 traites++;
-                traitesDetail.add(typePrestationId + " / " + police + " / groupe " + groupe
+                traitesDetail.add((nouveau ? "[CREE] " : "[MAJ] ") + typePrestationId + " / " + police + " / groupe " + groupe
                         + " (" + (nouveau ? "cree" : "maj") + ", taux=" + tauxPrestation.getTaux() + ")");
             } catch (Exception e) {
                 log.error("Echec import taux prestation : {}", e.getMessage());
+                SuiviPolicesService.erreur(strVal(ligne.get("CODEINTE")) + "-" + strVal(ligne.get("NUMEPOLI")));
                 echecs.add(ligne + " : " + e.getMessage());
             }
         }
 
         return SyncReportResponse.builder().nbTraites(traites).nbEchecs(echecs.size())
+                .nbCreations(creations).nbMisAJour(misesAJour)
                 .lignesTraitees(traitesDetail).lignesEnEchec(echecs).build();
     }
 
@@ -360,7 +422,7 @@ public class SynchronisationService {
 
         if (reponse == null || reponse.getTabAdherent() == null
                 || (reponse.getError() != null && !reponse.getError().isBlank())) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of("Transaction non initialisee ou en erreur")).build();
         }
 
@@ -374,7 +436,10 @@ public class SynchronisationService {
         }
 
         String dateServeur = LocalDate.now().toString();
-        List<Adherent> tousLesAdherents = adherentRepository.findAll();
+        // Charger uniquement les adhérents de la police concernée (ou tous si pas de filtre)
+        List<Adherent> tousLesAdherents = (policeFiltre != null && !policeFiltre.isBlank())
+                ? adherentRepository.findByPolice(policeFiltre)
+                : adherentRepository.findAll();
         Map<String, String> statutAvant = new HashMap<>();
         tousLesAdherents.forEach(a -> statutAvant.put(a.getCodeAdherent(), a.getStatut()));
 
@@ -402,6 +467,10 @@ public class SynchronisationService {
         }
 
         for (Adherent adherent : tousLesAdherents) {
+            if (Boolean.TRUE.equals(adherent.getBloque())) {
+                adherent.setStatut("-1");
+                continue;
+            }
             if (codesAdherentsSource.contains(adherent.getCodeAdherent())) {
                 adherent.setStatut("1");
             }
@@ -411,64 +480,125 @@ public class SynchronisationService {
         }
 
         adherentRepository.saveAll(tousLesAdherents);
+        tousLesAdherents.forEach(a -> SuiviPolicesService.controle(a.getPolice()));
 
-        List<String> changements = new ArrayList<>();
+        List<String> desactivesDetail = new ArrayList<>();
+        List<String> reactivesDetail = new ArrayList<>();
         for (Adherent adherent : tousLesAdherents) {
             String ancien = statutAvant.get(adherent.getCodeAdherent());
             if (!Objects.equals(ancien, adherent.getStatut())) {
-                changements.add(adherent.getCodeAdherent() + " : " + ancien + " -> " + adherent.getStatut());
+                if ("-1".equals(adherent.getStatut())) {
+                    String motif = Boolean.TRUE.equals(adherent.getBloque()) ? "Blocage administratif"
+                            : CODES_ADHERENTS_FRAUDEURS_CAMTEL.contains(adherent.getCodeAdherent()) ? "Exclusion par règle métier"
+                            : "Absent de la liste ORASS utilisée pour cette exécution";
+                    desactivesDetail.add("[DESACTIVE] " + adherent.getCodeAdherent() + " — "
+                            + adherent.getAssurePrincipal() + " — Police " + adherent.getPolice() + " — " + motif);
+                } else {
+                    reactivesDetail.add("[REACTIF] " + adherent.getCodeAdherent() + " — " + adherent.getAssurePrincipal());
+                }
             }
         }
 
+        List<String> tousChangements = new ArrayList<>();
+        tousChangements.addAll(desactivesDetail);
+        tousChangements.addAll(reactivesDetail);
+
         return SyncReportResponse.builder()
                 .nbTraites(tousLesAdherents.size()).nbEchecs(0)
-                .lignesTraitees(changements).lignesEnEchec(List.of()).build();
+                .nbDesactives(desactivesDetail.size()).nbMisAJour(reactivesDetail.size())
+                .lignesTraitees(tousChangements).lignesEnEchec(List.of()).build();
     }
 
     // ── 5. desactiverDonneesAyantDroitAction ────────────────────────────
 
-    @Transactional
-    public SyncReportResponse desactiverAyantsDroit(String codeAdherentFiltre) {
+    // Pas de @Transactional global : la désactivation passe par des UPDATE SQL
+    // directs en lots, évitant de charger 25k entités en mémoire.
+    // Le paramètre policeFiltre filtre par numéro de police (ex: "1017-2130000100").
+    public SyncReportResponse desactiverAyantsDroit(String policeFiltre) {
         AyantDroitExterneResponse reponse = fetchExterne("/get-liste-ayant-droit", AyantDroitExterneResponse.class);
 
         if (reponse == null || reponse.getTabAyantDroit() == null
                 || (reponse.getError() != null && !reponse.getError().isBlank())) {
-            return SyncReportResponse.builder().nbTraites(0).nbEchecs(0)
+            return SyncReportResponse.builder().nbTraites(0).nbEchecs(1)
                     .lignesEnEchec(List.of("Transaction non initialisee ou en erreur")).build();
         }
 
-        Set<String> codesAyantsDroitActifs = new HashSet<>();
+        // Collecte les codes adhérents actifs → filtre par police → 1 requête groupée
+        Set<String> codesAdherentsBesoin = new HashSet<>();
         for (AyantDroitExterneDTO dto : reponse.getTabAyantDroit()) {
-            String codeAdherent = trim(dto.getCodeAssure()) + "_" + trim(dto.getPolice());
-
-            if (codeAdherentFiltre != null && !codeAdherentFiltre.equals(codeAdherent)) {
-                continue;
+            String police = trim(dto.getPolice());
+            if (policeFiltre == null || policeFiltre.equals(police)) {
+                codesAdherentsBesoin.add(trim(dto.getCodeAssure()) + "_" + police);
             }
+        }
+        Set<String> adherentsActifsIds = findAllByIdEnLots(codesAdherentsBesoin, adherentRepository)
+                .stream().filter(a -> "1".equals(a.getStatut()) && !Boolean.TRUE.equals(a.getBloque()))
+                .map(Adherent::getCodeAdherent)
+                .collect(java.util.stream.Collectors.toSet());
 
-            Adherent adherent = adherentRepository.findById(codeAdherent).orElse(null);
-            if (adherent != null && "1".equals(adherent.getStatut())) {
-                codesAyantsDroitActifs.add(codeAdherent + "_" + trim(dto.getCodeAyantD()));
+        Set<String> codesAyantsDroitActifs = new HashSet<>();
+        Set<String> codesAyantsDroitSource = new HashSet<>();
+        for (AyantDroitExterneDTO dto : reponse.getTabAyantDroit()) {
+            String police = trim(dto.getPolice());
+            if (policeFiltre != null && !policeFiltre.equals(police)) continue;
+            String codeAdherent = trim(dto.getCodeAssure()) + "_" + police;
+            String codeAyantDroit = codeAdherent + "_" + trim(dto.getCodeAyantD());
+            codesAyantsDroitSource.add(codeAyantDroit);
+            if (adherentsActifsIds.contains(codeAdherent)) {
+                codesAyantsDroitActifs.add(codeAyantDroit);
             }
         }
 
-        List<AyantDroit> ayantsDroitActifs = ayantDroitRepository.findByStatut("1");
+        // Récupère uniquement les IDs actifs en base filtrés par police
+        List<String> tousActifsEnBase = (policeFiltre != null && !policeFiltre.isBlank())
+                ? ayantDroitRepository.findAllActiveIdsByPolice(policeFiltre)
+                : ayantDroitRepository.findAllActiveIds();
+        List<String> aDesactiver = tousActifsEnBase.stream()
+                .filter(id -> !codesAyantsDroitActifs.contains(id))
+                .collect(java.util.stream.Collectors.toList());
+
+        // UPDATE SQL en lots de 500 pour éviter IN trop long
         int desactives = 0;
-        List<String> desactivesDetail = new ArrayList<>();
-        for (AyantDroit ayantDroit : ayantsDroitActifs) {
-            if (!codesAyantsDroitActifs.contains(ayantDroit.getCodeAyantDroit())) {
-                ayantDroit.setStatut("-1");
-                desactives++;
-                desactivesDetail.add(ayantDroit.getCodeAyantDroit() + " (" + ayantDroit.getNom() + ")");
+        int tailleLot = 500;
+        List<String> detailsDesactivation = new ArrayList<>();
+        for (int i = 0; i < aDesactiver.size(); i += tailleLot) {
+            List<String> lot = aDesactiver.subList(i, Math.min(i + tailleLot, aDesactiver.size()));
+            int modifies = ayantDroitRepository.desactiverParCodes(lot);
+            desactives += modifies;
+            if (modifies == lot.size()) {
+                lot.forEach(code -> detailsDesactivation.add("[DESACTIVE] " + code + " — "
+                        + (codesAyantsDroitSource.contains(code)
+                        ? "Présent dans la liste ORASS ; adhérent principal inactif, bloqué ou introuvable"
+                        : "Absent de la liste ORASS utilisée pour cette exécution")));
+            } else if (modifies > 0) {
+                detailsDesactivation.add(modifies + " désactivation(s) sans identification certaine dans ce lot.");
             }
         }
-        ayantDroitRepository.saveAll(ayantsDroitActifs);
 
+        SuiviPolicesService.controlesMembres(tousActifsEnBase);
         return SyncReportResponse.builder()
-                .nbTraites(desactives).nbEchecs(0)
-                .lignesTraitees(desactivesDetail).lignesEnEchec(List.of()).build();
+                .nbTraites(tousActifsEnBase.size()).nbEchecs(0)
+                .nbDesactives(desactives).lignesTraitees(detailsDesactivation)
+                .lignesEnEchec(List.of()).build();
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
+
+    /**
+     * findAllById en lots de 1000 pour éviter un IN (?,?,?...) trop long qui
+     * fait planter MySQL quand le nombre d'IDs dépasse quelques milliers.
+     */
+    private static <T, ID> List<T> findAllByIdEnLots(
+            Collection<ID> ids, org.springframework.data.repository.CrudRepository<T, ID> repo) {
+        List<T> resultat = new ArrayList<>();
+        List<ID> liste = new ArrayList<>(ids);
+        int taille = 1000;
+        for (int i = 0; i < liste.size(); i += taille) {
+            List<ID> lot = liste.subList(i, Math.min(i + taille, liste.size()));
+            repo.findAllById(lot).forEach(resultat::add);
+        }
+        return resultat;
+    }
 
     /**
      * Le serveur biométrie externe legacy répond en JSON mais avec un
@@ -531,6 +661,25 @@ public class SynchronisationService {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private static Short lireGroupeSource(String valeur) {
+        if (isBlank(valeur)) return null;
+        try {
+            short groupe = Short.parseShort(valeur.trim());
+            return groupe >= 0 ? groupe : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static boolean aGroupeException(Adherent adherent) {
+        Short groupe = adherent.getGroupe();
+        if (groupe == null) return false;
+        String code = adherent.getCodeAdherent();
+        return (groupe == 22 && CODES_ADHERENTS_GROUPE_22.contains(code))
+                || (groupe == 33 && CODES_ADHERENTS_GROUPE_33.contains(code))
+                || (groupe == 44 && CODES_ADHERENTS_GROUPE_44.contains(code));
     }
 
     private static int parseInt(String raw) {

@@ -13,6 +13,7 @@ public class PoliceStatusResponse {
     private LocalDate dateEffet;
     private LocalDate dateEcheance;
     private Long nbJoursRestants;
+    private boolean bloquee;
     /** ACTIF si dateEffet > date du jour, sinon DESACTIVE. */
     private String statut;
     private long nbAdherentsActifs;

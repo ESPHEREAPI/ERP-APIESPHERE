@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": [
+    "src/app/features/certificates-form/certificate-form/certificate-finance.spec.ts",
+    "src/app/features/certificates/certificate-preview/certificate-preview.component.spec.ts",
+    "src/app/core/services/certificate-batch.spec.ts",
+    "src/**/*.d.ts",
+    "src/app/features/dashboard-payload/dashboard-payload/dashboard-documents.spec.ts",
+    "src/app/features/certificates-pdf/telechargement/telechargement.component.spec.ts",
+    "src/app/features/certificates-form/certificate-form/certificate-trailer.spec.ts"
+  ]
+}

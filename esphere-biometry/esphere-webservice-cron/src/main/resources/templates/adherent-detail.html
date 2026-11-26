@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:replace="~{fragments/layout :: layout(titre='Fiche adherent', contenu=~{::section})}">
+<section>
+
+    <nav aria-label="breadcrumb" class="mb-3">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/webservice/dashboard/adherents}">Adherents</a></li>
+            <li class="breadcrumb-item active" th:text="${detail != null ? detail.assurePrincipal : 'introuvable'}">Fiche</li>
+        </ol>
+    </nav>
+
+    <div th:if="${detail == null}" class="alert alert-warning">
+        <i class="bi bi-exclamation-triangle me-2"></i>Adherent introuvable.
+    </div>
+
+    <div th:if="${detail != null}">
+
+        <!-- En-tête -->
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+            <div>
+                <h1 class="h3 fw-bold mb-1" th:text="${detail.assurePrincipal}">Nom</h1>
+                <p class="text-muted mb-0">
+                    Matricule : <code th:text="${detail.matricule}">-</code>
+                    &bull; Code : <code th:text="${detail.codeAdherent}">-</code>
+                    <span th:if="${detail.police != null}"> &bull; Police : <strong th:text="${detail.police}">-</strong></span>
+                </p>
+            </div>
+            <span th:if="${detail.statut == '1'}" class="badge bg-success fs-6">Actif</span>
+            <span th:if="${detail.statut != '1'}" class="badge bg-secondary fs-6">Inactif</span>
+        </div>
+
+        <!-- Informations personnelles -->
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-lg-6">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white border-0 pt-3">
+                        <h2 class="h6 fw-semibold mb-0"><i class="bi bi-person me-2"></i>Informations personnelles</h2>
+                    </div>
+                    <div class="card-body">
+                        <dl class="row mb-0 small">
+                            <dt class="col-5 text-muted">Sexe</dt>
+                            <dd class="col-7" th:text="${detail.sexe ?: '-'}">-</dd>
+                            <dt class="col-5 text-muted">Naissance</dt>
+                            <dd class="col-7" th:text="${detail.naissance != null ? #temporals.format(detail.naissance, 'dd/MM/yyyy') : '-'}">-</dd>
+                            <dt class="col-5 text-muted">Telephone</dt>
+                            <dd class="col-7" th:text="${detail.telephone ?: '-'}">-</dd>
+                            <dt class="col-5 text-muted">Ville</dt>
+                            <dd class="col-7" th:text="${detail.ville ?: '-'}">-</dd>
+                            <dt class="col-5 text-muted">Date enrole</dt>
+                            <dd class="col-7" th:text="${detail.dateEnrole != null ? #temporals.format(detail.dateEnrole, 'dd/MM/yyyy HH:mm') : '-'}">-</dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white border-0 pt-3">
+                        <h2 class="h6 fw-semibold mb-0"><i class="bi bi-file-earmark-text me-2"></i>Contrat</h2>
+                    </div>
+                    <div class="card-body">
+                        <dl class="row mb-0 small">
+                            <dt class="col-5 text-muted">Souscripteur</dt>
+                            <dd class="col-7" th:text="${detail.souscripteur ?: '-'}">-</dd>
+                            <dt class="col-5 text-muted">Groupe</dt>
+                            <dd class="col-7" th:text="${detail.groupe ?: '-'}">-</dd>
+                            <dt class="col-5 text-muted">Effet enregistré pour cet adhérent</dt>
+                            <dd class="col-7" th:text="${detail.effetPolice != null ? #temporals.format(detail.effetPolice, 'dd/MM/yyyy') : '-'}">-</dd>
+                            <dt class="col-5 text-muted">Échéance de la police (période la plus récente)</dt>
+                            <dd class="col-7" th:text="${detail.echeancePoliceRecente != null ? #temporals.format(detail.echeancePoliceRecente, 'dd/MM/yyyy') : 'Non renseignée'}">-</dd>
+                            <dt class="col-5 text-muted">Échéance enregistrée pour cet adhérent</dt>
+                            <dd class="col-7" th:text="${detail.echeancePolice != null ? #temporals.format(detail.echeancePolice, 'dd/MM/yyyy') : '-'}">-</dd>
+                            <dt class="col-5 text-muted">Taux AP (%)</dt>
+                            <dd class="col-7" th:text="${detail.taux != null ? detail.taux + ' %' : '-'}">-</dd>
+                            <dt class="col-5 text-muted">Plafond AP</dt>
+                            <dd class="col-7" th:text="${detail.plafondAssurep != null ? detail.plafondAssurep : '-'}">-</dd>
+                            <dt class="col-5 text-muted">Conso AP</dt>
+                            <dd class="col-7" th:text="${detail.consAp != null ? detail.consAp : '-'}">-</dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Taux de prestation -->
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white border-0 pt-3 d-flex align-items-center gap-2">
+                <h2 class="h6 fw-semibold mb-0"><i class="bi bi-percent me-2"></i>Taux de prestation du groupe <span th:text="${detail.groupe}">-</span></h2>
+                <span class="badge bg-info text-dark" th:text="${detail.tauxPrestation.size()} + ' type(s)'" th:if="${!detail.tauxPrestation.isEmpty()}"></span>
+            </div>
+            <div class="card-body" th:if="${detail.tauxPrestation.isEmpty()}">
+                <p class="text-muted mb-0 small">Aucun taux de prestation configure pour ce groupe.</p>
+            </div>
+            <div class="table-responsive" th:if="${!detail.tauxPrestation.isEmpty()}">
+                <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Type de prestation</th>
+                            <th class="text-end">Taux (%)</th>
+                            <th class="text-end">Plafond</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="t : ${detail.tauxPrestation}">
+                            <td>
+                                <span th:text="${t.nomTypePrestation}">-</span>
+                                <span class="text-muted ms-1 small">(<code th:text="${t.typePrestationId}">-</code>)</span>
+                            </td>
+                            <td class="text-end fw-semibold" th:text="${t.taux != null ? t.taux + ' %' : '-'}">-</td>
+                            <td class="text-end" th:text="${t.plafond != null ? t.plafond : '-'}">-</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Ayants droit -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white border-0 pt-3 d-flex align-items-center gap-2">
+                <h2 class="h6 fw-semibold mb-0"><i class="bi bi-diagram-3 me-2"></i>Ayants droit</h2>
+                <span class="badge bg-primary" th:text="${detail.ayantsDroit.size()} + ' ayant(s) droit'"></span>
+            </div>
+            <div class="card-body" th:if="${detail.ayantsDroit.isEmpty()}">
+                <p class="text-muted mb-0 small">Aucun ayant droit enregistre.</p>
+            </div>
+            <div class="table-responsive" th:if="${!detail.ayantsDroit.isEmpty()}">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Nom</th>
+                            <th>Lien</th>
+                            <th>Sexe</th>
+                            <th>Naissance</th>
+                            <th>Telephone</th>
+                            <th class="text-center">Statut</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="ad : ${detail.ayantsDroit}">
+                            <td class="fw-semibold" th:text="${ad.nom}">-</td>
+                            <td th:text="${ad.lienPare}">-</td>
+                            <td th:text="${ad.sexe}">-</td>
+                            <td th:text="${ad.naissance != null ? #temporals.format(ad.naissance, 'dd/MM/yyyy') : '-'}">-</td>
+                            <td th:text="${ad.telephone}">-</td>
+                            <td class="text-center">
+                                <span th:if="${ad.statut == '1'}" class="badge bg-success">Actif</span>
+                                <span th:if="${ad.statut != '1'}" class="badge bg-secondary">Inactif</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+</section>
+</th:block>
+</body>
+</html>

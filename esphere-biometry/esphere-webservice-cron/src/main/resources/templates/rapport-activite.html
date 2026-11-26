@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:replace="~{fragments/layout :: layout(titre='Rapport d’activité', contenu=~{::section})}">
+<section>
+    <style>
+        .rapport-sante .table td { padding: .9rem .7rem; }
+        .rapport-sante .table th { padding: .8rem .7rem; white-space: nowrap; }
+        .rapport-sante summary { cursor: pointer; }
+        .rapport-sante #actes td:nth-child(4) { min-width: 210px; }
+        .rapport-sante td:first-child { overflow-wrap: anywhere; }
+        @media print { .rapport-sante tr { break-inside: avoid; } }
+    </style>
+    <a class="no-print" th:href="@{/webservice/dashboard/historique}">Retour à l’historique</a>
+    <h1 class="h3 mt-3">Rapport d’activité — ESPHERE</h1>
+    <p th:unless="${volet == 'types'}" th:text="|Période du ${#temporals.format(debut, 'dd/MM/yyyy')} au ${#temporals.format(fin, 'dd/MM/yyyy')} inclus|"></p>
+    <p th:if="${volet == 'types'}" class="text-muted">Vérification de la configuration actuelle de la police</p>
+    <nav class="nav nav-pills gap-2 my-4 no-print" aria-label="Choisir un rapport">
+        <a th:each="v : ${ {'sante','synchronisations','types','journal'} }" class="nav-link" th:classappend="${volet == v} ? 'active'"
+           th:href="@{/webservice/dashboard/rapport-activite(volet=${v},debut=${debut},fin=${fin},police=${police})}"
+           th:text="${v == 'sante' ? 'Service santé' : v == 'synchronisations' ? 'Synchronisations' : v == 'types' ? 'Types manquants' : 'Journal des actions'}"></a>
+    </nav>
+    <form class="no-print card card-body mb-4" method="get"
+          th:action="@{/webservice/dashboard/rapport-activite}">
+        <input type="hidden" name="volet" th:value="${volet}">
+        <th:block th:if="${volet == 'types'}"><input type="hidden" name="debut" th:value="${debut}"><input type="hidden" name="fin" th:value="${fin}"></th:block>
+        <div class="d-flex flex-wrap align-items-end gap-3">
+        <label th:unless="${volet == 'types'}">Date de début <input class="form-control" type="date" name="debut" required th:value="${debut}"></label>
+        <label th:unless="${volet == 'types'}">Date de fin <input class="form-control" type="date" name="fin" required th:value="${fin}"></label>
+        <label th:unless="${volet == 'journal'}">Police <span class="text-muted" th:unless="${volet == 'types'}">(facultatif)</span><input class="form-control" name="police" th:value="${police}" th:required="${volet == 'types'}" placeholder="Numéro de police"></label>
+        <label th:if="${volet == 'sante' and sante != null}">Agent du service santé
+            <select class="form-select" name="agent"><option value="">Tous les agents</option>
+                <option th:each="a : ${sante.choixAgents()}" th:value="${a.cle()}" th:text="${a.nom()}" th:selected="${agent == a.cle()}"></option>
+            </select>
+        </label>
+        <button class="btn btn-primary" type="submit">Afficher le rapport</button>
+        <a th:if="${rapportDisponible == true}" class="btn btn-outline-secondary" target="_blank" rel="noopener"
+           th:href="@{/webservice/dashboard/rapport-activite(volet=${volet},debut=${debut},fin=${fin},police=${police},agent=${agent},impression=true)}">Version imprimable / PDF</a>
+        </div>
+    </form>
+    <p th:if="${erreur != null}" class="alert alert-warning" th:text="${erreur}"></p>
+    <div th:if="${rapportDisponible == true}">
+        <div th:if="${volet == 'synchronisations'}">
+        <h2 class="h4">Résultat des traitements automatiques</h2>
+        <p class="text-muted">Retrouvez les polices contrôlées et les erreurs éventuelles pour chaque passage.</p>
+        <div class="table-responsive"><table class="table table-sm table-striped">
+            <thead><tr><th>Date / Passage</th><th>Traitement</th><th>Police</th><th>Lignes contrôlées</th><th>Erreurs</th><th>Résultat</th></tr></thead>
+            <tbody><tr th:each="c : ${couverturePolices}">
+                <td><a th:href="@{/webservice/dashboard/historique/{id}(id=${c.id})}" th:text="|N° ${c.id} — ${#temporals.format(c.date_debut, 'dd/MM/yyyy HH:mm')}|"></a></td>
+                <td th:switch="${c.type_synchronisation}"><span th:case="'ADHERENT'">Import des adhérents</span><span th:case="'AYANT_DROIT'">Import des ayants droit</span><span th:case="'TAUX_PRESTATION'">Import des taux</span><span th:case="'DESACTIVATION_ADHERENT'">Contrôle des adhérents</span><span th:case="'DESACTIVATION_AYANT_DROIT'">Contrôle des ayants droit</span><span th:case="*" th:text="${c.type_synchronisation}"></span></td><td th:text="${c.police ?: 'Non enregistrée'}"></td>
+                <td th:text="${c.nb_controles}"></td><td th:text="${c.nb_erreurs}"></td>
+                <td th:switch="${c.couverture}"><span th:case="'CONTROLEE'" class="badge bg-success">Contrôlée</span><span th:case="'ECHEC'" class="badge bg-danger">Erreur</span><span th:case="'EXECUTION_INCOMPLETE'" class="badge bg-warning text-dark">Passage incomplet</span><span th:case="'AUCUNE_LIGNE_TRAITEE'">Aucune ligne traitée</span><span th:case="*">Détail non disponible</span></td>
+            </tr><tr th:if="${couverturePolices.isEmpty()}"><td colspan="6">Aucun passage automatique enregistré pour cette période. Essayez une autre période.</td></tr></tbody>
+        </table></div>
+        <details class="small text-muted no-print"><summary>Comprendre ces résultats</summary><p class="mt-2">Le contrôle porte sur les polices connues de l’application au début du passage et celles rencontrées dans les données reçues. Une police sans ligne traitée n’est pas forcément en erreur. Les anciens passages peuvent ne pas avoir de détail par police. Une erreur globale empêche de confirmer la fin du passage. Ce rapport ne certifie pas que la liste ORASS est complète. Le contrôle des ayants droit porte sur les membres initialement actifs.</p></details>
+        </div>
+        <div th:if="${volet == 'sante'}" class="rapport-sante">
+            <h2 class="h4">Délai de réponse du service santé</h2>
+            <div class="card card-body no-print mb-3"><strong>Contrôler l’attente d’un dossier</strong><p class="small text-muted my-2">Recherchez par numéro de prestation ou code court pour imprimer tous ses actes et leurs délais.</p><a class="btn btn-outline-primary align-self-start" th:href="@{/webservice/dashboard/rapport-activite/acte}" target="_blank" rel="noopener">Ouvrir une fiche de contrôle</a></div>
+            <p class="text-muted mb-4">De la soumission du prestataire à la validation ou au rejet par l’agent.</p>
+            <p th:if="${agent != null}" class="alert alert-info"><strong th:text="${agentNom}"></strong> : bilan limité aux actes validés ou rejetés par cet agent. Les actes en attente ne lui sont pas attribués.</p>
+            <div class="row row-cols-1 row-cols-sm-2 g-3 mb-4" th:classappend="${agent == null ? 'row-cols-lg-4' : 'row-cols-lg-3'}">
+                <div class="col"><div class="card card-body h-100"><span>Actes validés</span><strong class="fs-3 text-success" th:text="${sante.valides()}"></strong><small class="text-muted">Y compris ceux ensuite encaissés</small></div></div>
+                <div class="col"><div class="card card-body h-100"><span>Actes rejetés</span><strong class="fs-3 text-danger" th:text="${sante.rejetes()}"></strong></div></div>
+                <div class="col" th:if="${agent == null}"><div class="card card-body h-100"><span>Encore en attente</span><strong class="fs-3 text-warning" th:text="${sante.attente()}"></strong><small class="text-muted">Exclus du délai moyen</small></div></div>
+                <div class="col"><div class="card card-body h-100"><span>Délai moyen de réponse</span><strong class="fs-3" th:text="${sante.moyenne()}"></strong><small class="text-muted">Validation et rejet confondus</small></div></div>
+            </div>
+            <h3 class="h5 mb-3">Résultats par agent</h3>
+            <p th:if="${sante.agents().isEmpty()}" class="alert alert-info">Aucune validation ni aucun rejet pour les actes soumis pendant cette période.</p>
+            <div th:unless="${sante.agents().isEmpty()}" class="card mb-3"><div class="table-responsive"><table class="table mb-0 align-middle">
+                <thead class="table-light"><tr><th>Nom de l’agent</th><th>Validés</th><th>Rejetés</th><th>Délai moyen</th><th>Délai le plus long</th><th class="no-print"></th></tr></thead>
+                <tbody><tr th:each="a : ${sante.agents()}"><td><strong th:text="${a.nom()}"></strong><small class="d-block text-muted" th:if="${a.sansDate() > 0}" th:text="|${a.sansDate()} délai(s) non calculable(s)|"></small></td>
+                    <td th:text="${a.valides()}"></td><td th:text="${a.rejetes()}"></td><td th:text="${a.moyenne()}"></td><td th:text="${a.maximum()}"></td>
+                    <td class="no-print"><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-primary" th:href="@{/webservice/dashboard/rapport-activite(volet='sante',debut=${debut},fin=${fin},police=${police},agent=${a.cle()})} + '#actes'">Voir les actes</a>
+                    <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" th:href="@{/webservice/dashboard/rapport-activite(volet='sante',debut=${debut},fin=${fin},police=${police},agent=${a.cle()},impression=true)}">Imprimer cet agent</a></div></td>
+                </tr></tbody></table></div></div>
+            <p class="small text-muted">Actes soumis pendant la période sélectionnée, selon leur situation actuelle. Le délai inclut les nuits et les week-ends.</p>
+            <p th:if="${sante.sansDate() > 0}" class="alert alert-warning" th:text="|${sante.sansDate()} acte(s) ont une date absente ou incohérente : ils sont exclus des moyennes, mais conservés dans les volumes.|"></p>
+            <div id="actes" class="card card-body my-4">
+                <details th:attr="open=${agent != null ? 'open' : null}"><summary class="fw-semibold" th:text="${agent == null ? 'Consulter le détail des actes' : 'Actes de l’agent sélectionné'}"></summary>
+                    <div class="d-flex flex-wrap justify-content-between my-3 gap-2"><span th:text="|${sante.detailsTotal()} acte(s) · page ${sante.page() + 1} sur ${sante.pages()}|"></span><a th:if="${agent != null}" class="no-print" th:href="@{/webservice/dashboard/rapport-activite(volet='sante',debut=${debut},fin=${fin},police=${police})} + '#actes'">Tous les agents et les actes en attente</a></div>
+                    <div class="table-responsive"><table class="table table-striped align-middle"><thead><tr><th>Acte / Malade</th><th>Prestataire</th><th>Agent / Décision</th><th>Dates</th><th>Délai de réponse</th></tr></thead><tbody>
+                        <tr th:each="d : ${sante.details()}">
+                            <td><strong th:text="${d.libelle ?: d.type_acte}"></strong><span class="d-block small text-muted" th:text="${d.malade ?: 'Malade non renseigné'}"></span><details class="mt-2 small"><summary>Références</summary><div th:text="|${d.type_acte} n° ${d.id} · Visite ${d.code_court ?: '—'}|"></div><div th:text="|Police ${d.police ?: '—'}|"></div><div th:text="${d.souscripteur}"></div></details></td>
+                            <td th:text="${d.prestataire ?: 'Non renseigné'}"></td>
+                            <td><strong th:text="${d.agent_nom}"></strong><span class="d-block small text-muted" th:text="${d.etatLisible}"></span></td>
+                            <td><span th:text="|Soumis le ${d.soumissionLisible}|"></span><span class="d-block small text-muted" th:text="${d.etat == 'attente_validation' ? 'Décision en attente' : 'Décision le ' + d.decisionLisible}"></span></td>
+                            <td><strong th:text="${d.duree}"></strong><a th:if="${d['dossier_id'] != null}" class="d-block small no-print mt-2" target="_blank" rel="noopener" th:href="@{/webservice/dashboard/rapport-activite/acte(type=${d['type_dossier']},id=${d['dossier_id']})}">Imprimer le dossier complet</a></td>
+                        </tr><tr th:if="${sante.details().isEmpty()}"><td colspan="5">Aucun acte pour cette sélection.</td></tr>
+                    </tbody></table></div>
+                    <div class="d-flex justify-content-between no-print"><a th:if="${sante.page() > 0}" class="btn btn-outline-secondary" th:href="@{/webservice/dashboard/rapport-activite(volet='sante',debut=${debut},fin=${fin},police=${police},agent=${agent},page=${sante.page() - 1})} + '#actes'">← Précédent</a><a th:if="${sante.page() + 1 < sante.pages()}" class="btn btn-outline-secondary ms-auto" th:href="@{/webservice/dashboard/rapport-activite(volet='sante',debut=${debut},fin=${fin},police=${police},agent=${agent},page=${sante.page() + 1})} + '#actes'">Suivant →</a></div>
+                    <a class="btn btn-outline-secondary no-print mt-3" target="_blank" rel="noopener"
+                       th:href="@{/webservice/dashboard/rapport-activite(volet='sante',debut=${debut},fin=${fin},police=${police},agent=${agent},page=${sante.page()},impression=true,annexe=true)}">Imprimer la synthèse et cette page de détail</a>
+                </details>
+            </div>
+            <details class="small text-muted no-print"><summary>Comment le délai est-il calculé ?</summary><p class="mt-2">La date de soumission enregistrée est comparée à la dernière validation ou au dernier rejet enregistré. Si une validation est suivie d’un rejet, le délai va jusqu’au rejet. L’encaissement ne rallonge pas cette durée. Les anciennes données ne permettent pas toujours de retrouver une première mise en attente distincte de la saisie. Les consultations et chaque ligne d’examen ou d’ordonnance sont comptées séparément.</p></details>
+        </div>
+        <div th:if="${volet == 'types'}">
+        <h2 class="h4">Types de prestations de la police</h2>
+        <p th:if="${police == null}">Renseignez une police pour comparer ses taux au référentiel des types de prestations.</p>
+        <div th:if="${controleTypes != null}" th:with="b=${controleTypes}">
+            <p class="mb-1"><strong th:text="${b.souscripteur() ?: 'Souscripteur non renseigné'}"></strong></p>
+            <p class="text-muted" th:text="|Police ${police} · situation actuelle, indépendante des dates du rapport|"></p>
+            <p th:if="${b.groupes().isEmpty()}" class="alert alert-warning">Aucun groupe connu pour cette police : comparaison impossible.</p>
+            <div th:unless="${b.groupes().isEmpty()}">
+                <div class="row row-cols-1 row-cols-md-3 g-3 mb-4">
+                    <div class="col"><div class="card card-body"><span>Types présents dans la police</span><strong class="fs-3 text-success" th:text="${b.configures()}"></strong><small class="text-muted">Dans au moins un groupe</small></div></div>
+                    <div class="col"><div class="card card-body"><span>Absents de tous les groupes</span><strong class="fs-3 text-danger" th:text="${b.absents().size()}"></strong><small class="text-muted">Aucune configuration correspondante</small></div></div>
+                    <div class="col"><div class="card card-body"><span>Présents dans certains groupes</span><strong class="fs-3 text-warning" th:text="${b.partiels().size()}"></strong><small class="text-muted">Configuration différente selon le groupe</small></div></div>
+                </div>
+                <p class="small text-muted" th:text="|Groupes comparés : ${#strings.listJoin(b.groupes(), ', ')}. Les codes sont regroupés selon les correspondances utilisées par l’import ORASS.|"></p>
+                <h3 class="h5">Types absents de toute la police</h3>
+                <p th:if="${b.absents().isEmpty()}" class="alert alert-success">Aucun type absent de tous les groupes.</p>
+                <div th:unless="${b.absents().isEmpty()}" class="card mb-4"><table class="table mb-0"><thead class="table-light"><tr><th>Type de prestation</th><th>Code utilisé à l’import</th></tr></thead><tbody><tr th:each="t : ${b.absents()}"><td th:text="${t.libelle()}"></td><td th:text="${t.code()}"></td></tr></tbody></table></div>
+                <details class="card card-body mb-3" th:if="${!b.partiels().isEmpty()}"><summary class="fw-semibold">Voir les différences entre groupes</summary><div class="table-responsive mt-3"><table class="table"><thead><tr><th>Type</th><th>Code</th><th>Présent dans les groupes</th><th>Absent dans les groupes</th></tr></thead><tbody><tr th:each="t : ${b.partiels()}"><td th:text="${t.libelle()}"></td><td th:text="${t.code()}"></td><td th:text="${t.groupesPresents()}"></td><td th:text="${t.groupesAbsents()}"></td></tr></tbody></table></div></details>
+                <details class="card card-body mb-3"><summary class="fw-semibold">Voir les types présents dans tous les groupes</summary><div class="table-responsive mt-3"><table class="table"><thead><tr><th>Type</th><th>Code utilisé</th><th>Autres codes du référentiel regroupés</th></tr></thead><tbody><tr th:each="t : ${b.presents()}"><td th:text="${t.libelle()}"></td><td th:text="${t.code()}"></td><td th:text="${#strings.isEmpty(t.codesSources()) ? '—' : t.codesSources()}"></td></tr></tbody></table></div></details>
+            </div>
+            <p th:if="${b.sansGroupe() > 0}" class="alert alert-warning" th:text="|${b.sansGroupe()} adhérent(s) sans groupe renseigné : leur configuration ne peut pas être vérifiée par groupe.|"></p>
+            <p class="small text-muted">Cette liste compare les types du référentiel avec les configurations enregistrées. Une absence peut être prévue au contrat. Un taux à zéro est une configuration présente. Aucun taux ni groupe n’est modifié par ce contrôle.</p>
+        </div>
+        </div>
+        <div th:if="${volet == 'journal'}">
+        <h2 class="h5">Journal des actions</h2>
+        <p>Le journal ci-dessous couvre toutes les polices ; le filtre police s’applique aux tableaux de couverture, délais et types manquants.</p>
+        <ul>
+            <li th:text="|${synchronisations} exécution(s) de synchronisation|"></li>
+            <li th:text="|${actionsGestion} action(s) manuelle(s) de gestion|"></li>
+            <li th:text="|${lignesActes} ligne(s) d’acte corrigée(s) ou rejetée(s)|"></li>
+            <li th:text="|${desactivations} désactivation(s) comptabilisées par la synchronisation|"></li>
+        </ul>
+        <p class="small text-muted">Le rapport couvre les événements enregistrés. Une absence dans ORASS est constatée à la date de l’exécution et ne donne pas la date du retrait dans ORASS. Les détails et motifs disponibles se consultent dans l’exécution correspondante.</p>
+        <p th:if="${evenements.isEmpty()}" class="alert alert-info">Aucun événement enregistré pour cette période.</p>
+        <div th:unless="${evenements.isEmpty()}" class="table-responsive">
+            <table class="table table-sm table-striped">
+                <thead><tr><th>Date</th><th>Catégorie</th><th>Action</th><th>Origine</th><th>Référence</th><th>Résultat</th><th>Traités</th><th>Désactivés</th><th>Échecs</th></tr></thead>
+                <tbody><tr th:each="e : ${evenements}">
+                    <td th:text="${#temporals.format(e.date(), 'dd/MM/yyyy HH:mm:ss')}"></td>
+                    <td th:text="${e.categorie()}"></td><td th:text="${e.action()}"></td><td th:text="${e.origine()}"></td>
+                    <td><span th:text="${e.reference() ?: '—'}"></span>
+                        <a th:if="${e.executionId() != null}" th:href="@{/webservice/dashboard/historique/{id}(id=${e.executionId()})}"
+                           th:text="|Exécution #${e.executionId()}|"></a></td>
+                    <td th:text="${e.resultat()}"></td><td th:text="${e.traites() ?: '—'}"></td>
+                    <td th:text="${e.desactives() ?: '—'}"></td><td th:text="${e.erreurs() ?: '—'}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+        </div>
+    </div>
+</section>
+</th:block>
+</body>
+</html>

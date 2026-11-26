@@ -131,7 +131,7 @@ export class ConsultationComponent implements OnInit, OnDestroy {
     console.log("chargement.....");
     
     this.consultationService.getConsultationsPaginees(page, this.pageSize, {
-      prestataireId: this.filtrePrestataire || undefined,
+      prestataireId: this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '__NO_PROVIDER__') : (this.filtrePrestataire || undefined),
       etat: this.filtreEtat || undefined,
       typeConsultation: this.filtreType || undefined,
       souscripteur:this.filtreSouscripteur || undefined,

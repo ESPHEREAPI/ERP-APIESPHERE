@@ -45,14 +45,14 @@ export class HeaderComponent implements OnInit, OnDestroy {
           agencyName:  user.agencyName   ?? 'Bureau Direct Siège',
           agencyCode:  user.agencyCode   ?? '1000',
           companyName: user.companyName  ?? 'ZENITHE INSURANCE',
-          nomcomplet:  user.userDTO.nomcomplet ?? 'No Comment',
+          nomcomplet:  user.userDTO.nomcomplet || user.userDTO.username || 'Utilisateur',
         };
-        this.userName     = user.userDTO.nomcomplet ?? 'Utilisateur';
+        this.userName     = user.userDTO.nomcomplet || user.userDTO.username || 'Utilisateur';
         this.userRole     = user.userDTO.email      ?? '';
         this.userInitials = this.buildInitials(this.userName);
         this.startTokenTimer();
       } else {
-        this.session      = { agencyName: 'Bureau Direct Siège', agencyCode: '1000', companyName: 'ZENITHE INSURANCE', nomcomplet: 'No Comment' };
+        this.session      = { agencyName: 'Bureau Direct Siège', agencyCode: '1000', companyName: 'ZENITHE INSURANCE', nomcomplet: 'Utilisateur' };
         this.userInitials = 'AD';
         this.stopTokenTimer();
       }

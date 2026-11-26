@@ -1,4 +1,5 @@
 
+import { NavigationTraceService } from '../../../services/navigation-trace.service';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
@@ -24,7 +25,7 @@ export class NetworkErrorComponent implements OnInit, OnDestroy {
   private readonly COUNTDOWN_DURATION = 60;
   private readonly CIRCLE_CIRCUMFERENCE = 283; // 2 * π * 45
 
-  constructor(private router: Router) {
+  constructor(private router: Router, private trace: NavigationTraceService) {
     // Récupérer l'URL précédente depuis l'état de navigation
     const navigation = this.router.getCurrentNavigation();
     if (navigation?.extras?.state) {
@@ -114,6 +115,7 @@ export class NetworkErrorComponent implements OnInit, OnDestroy {
 
   private redirectToPreviousPage(): void {
     this.countdownSubscription?.unsubscribe();
+    this.trace.cause('network-recovery');
     this.router.navigateByUrl(this.previousUrl);
   }
 

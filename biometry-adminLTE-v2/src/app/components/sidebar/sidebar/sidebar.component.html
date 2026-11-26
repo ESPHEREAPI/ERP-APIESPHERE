@@ -93,7 +93,7 @@
 
       <div *ngIf="consultationsEnAttente > 0"
            class="callout-alert callout-alert-blink"
-           [routerLink]="'/public/admin/consultation'"
+           [routerLink]="'/public/admin/consultation'" data-trace-route="/public/admin/consultation"
            style="cursor:pointer;">
         <strong>{{ 'consultation' | translate }}</strong><br>
         {{ consultationsEnAttente }} {{ 'consultations_attente' | translate }}
@@ -101,7 +101,7 @@
 
       <div *ngIf="ordonnancesEnAttente > 0"
            class="callout-alert callout-alert-blink"
-           [routerLink]="'/public/admin/ordonnance'"
+           [routerLink]="'/public/admin/ordonnance'" data-trace-route="/public/admin/ordonnance"
            style="cursor:pointer;">
         <strong>{{ 'ordonnance' | translate }}</strong><br>
         {{ ordonnancesEnAttente }} {{ 'ordonnances_attente' | translate }}
@@ -109,7 +109,7 @@
 
       <div *ngIf="examensEnAttente > 0"
            class="callout-alert callout-alert-blink"
-           [routerLink]="'/public/admin/examen'"
+           [routerLink]="'/public/admin/examen'" data-trace-route="/public/admin/examen"
            style="cursor:pointer;">
         <strong>{{ 'examen' | translate }}</strong><br>
         {{ examensEnAttente }} {{ 'examens_attente' | translate }}
@@ -126,7 +126,7 @@
 
     <div *ngIf="consultationsValides > 0"
          class="callout-encaisser callout-encaisser-blink"
-         [routerLink]="'/public/admin/consultation'"
+         [routerLink]="'/public/admin/consultation'" data-trace-route="/public/admin/consultation"
          style="cursor:pointer;">
         <i class="fa fa-bell"></i>
         <strong>
@@ -138,7 +138,7 @@
 
     <div *ngIf="ordonnancesValidees > 0"
          class="callout-encaisser callout-encaisser-blink"
-         [routerLink]="'/public/admin/ordonnance'"
+         [routerLink]="'/public/admin/ordonnance'" data-trace-route="/public/admin/ordonnance"
          style="cursor:pointer;">
         <i class="fa fa-bell"></i>
         <strong>
@@ -150,7 +150,7 @@
 
     <div *ngIf="examensValides > 0"
          class="callout-encaisser callout-encaisser-blink"
-         [routerLink]="'/public/admin/examen'"
+         [routerLink]="'/public/admin/examen'" data-trace-route="/public/admin/examen"
          style="cursor:pointer;">
         <i class="fa fa-bell"></i>
         <strong>

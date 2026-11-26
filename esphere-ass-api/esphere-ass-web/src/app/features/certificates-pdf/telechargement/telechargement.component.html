@@ -116,7 +116,7 @@
           <!-- Télécharger tout -->
           <button class="btn btn-danger btn-sm"
                   (click)="downloadAll()"
-                  [disabled]="downloadingAll">
+                  [disabled]="downloadingAll || downloadingCount > 0 || filteredProductions.length === 0">
             <span *ngIf="downloadingAll"
                   class="spinner-border spinner-border-sm mr-1">
             </span>
@@ -188,12 +188,13 @@
 
                 <!-- Nombre de certificats -->
                 <span class="badge badge-danger">
-                  {{ prod.data?.certificates?.length }} cert.
+                  {{ 'CERT_PDF.DOCUMENT_COUNT' | translate:{ count: prod.data?.certificates?.length } }}
                 </span>
 
                 <!-- Télécharger toute la production -->
                 <button class="btn btn-xs btn-outline-danger"
                         (click)="downloadProduction(prod, $event)"
+                        [disabled]="downloadingAll || downloadingCount > 0"
                         [title]="'COMMON.DOWNLOAD_ALL' | translate">
                   <i class="fas fa-download mr-1"></i>{{ 'COMMON.DOWNLOAD_ALL' | translate }}
                 </button>
@@ -252,7 +253,7 @@
 
                       <td>
                         <span class="badge badge-secondary">
-                          {{ cert.certificate_type?.code || cert.certificate_type?.name }}
+                          {{ (cert.document_kind === 'rose' ? 'CERT_PDF.ROSE' : 'CERT_PDF.CIMA') | translate }}
                         </span>
                       </td>
 
@@ -293,26 +294,17 @@
                       <td>
                         <div class="download-actions">
 
-                          <!-- Télécharger via lien direct -->
-                          <a [href]="cert.download_link"
-                             target="_blank"
-                             class="btn btn-xs btn-danger"
-                             [title]="'COMMON.DOWNLOAD' | translate"
-                             *ngIf="cert.download_link">
-                            <i class="fas fa-file-pdf mr-1"></i>PDF
-                          </a>
-
-                          <!-- Télécharger via notre API backend -->
-                          <button class="btn btn-xs btn-outline-primary ml-1"
+                          <!-- Convertit les images ASAC en un véritable PDF. -->
+                          <button class="btn btn-xs btn-danger"
                                   (click)="downloadFromApi(cert, pi, ci)"
-                                  [disabled]="isDownloading(pi, ci)"
+                                  [disabled]="isDownloading(pi, ci) || downloadingAll"
                                   [title]="'COMMON.DOWNLOAD' | translate">
 
                             <span *ngIf="isDownloading(pi, ci)"
                                   class="spinner-border spinner-border-sm">
                             </span>
                             <i *ngIf="!isDownloading(pi, ci)"
-                               class="fas fa-download"></i>
+                               class="fas fa-download mr-1"></i>PDF
                           </button>
 
                         </div>

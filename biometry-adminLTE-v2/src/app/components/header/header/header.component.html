@@ -26,6 +26,7 @@
 
     <div class="navbar-custom-menu">
       <ul class="nav navbar-nav">
+        <li><button type="button" class="btn btn-default btn-sm navbar-btn" (click)="navigationTrace.download()" [title]="'diagnostic_navigation_help' | translate">{{ 'diagnostic_navigation' | translate }}</button></li>
 
         <!-- ── TIMER TOKEN ── -->
         <li class="token-timer-li" *ngIf="tokenStatus.secondesRestantes >= 0">

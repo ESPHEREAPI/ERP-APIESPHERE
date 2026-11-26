@@ -12,8 +12,7 @@ import { UserSession } from '../../../core/model/user-session';
 import { ProfilType } from '../../../shared/enum/ProfilType';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LanguageService, AppLang } from '../../../core/services/language.service';
-
-
+import { ModulePermissionService } from '../../../core/services/module-permission.service';
 
 interface LoginCredentials {
   username: string;
@@ -24,46 +23,38 @@ interface LoginCredentials {
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [
-    CommonModule,
-    FormsModule,
-    ToastModule,
-    MessagesModule,
-    TranslatePipe
-  ],
+  imports: [CommonModule, FormsModule, ToastModule, MessagesModule, TranslatePipe],
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.css'],
   providers: [MessageService]
 })
 export class LoginComponent implements OnInit, OnDestroy {
-  
-  credentials: LoginCredentials = {
-    username: '',
-    password: '',
-    remember: false
-  };
-  
-  isLoading = false;
+
+  credentials: LoginCredentials = { username: '', password: '', remember: false };
+
+  isLoading    = false;
   showPassword = false;
-  currentYear = new Date().getFullYear();
-  returnUrl = '/home';
-  
-  private readonly destroy$ = new Subject<void>();
-  private maxLoginAttempts = 3;
-  private loginAttempts = 0;
-  private lockoutTime = 1 * 60 * 1000; // 5 minutes
-  
+  currentYear  = new Date().getFullYear();
+  returnUrl    = '/home';
+
+  private readonly destroy$       = new Subject<void>();
+  private readonly MAX_ATTEMPTS   = 3;
+  private readonly LOCKOUT_MS     = 5 * 60 * 1_000; // 5 minutes
+  private loginAttempts           = 0;
+
   get currentLang(): AppLang { return this.languageService.current; }
 
   constructor(
-    private authService: AuthService,
-    private router: Router,
-    private route: ActivatedRoute,
-    private messageService: MessageService,
-    public languageService: LanguageService
+    private authService:             AuthService,
+    private router:                  Router,
+    private route:                   ActivatedRoute,
+    private messageService:          MessageService,
+    public  languageService:         LanguageService,
+    private modulePermissionService: ModulePermissionService
   ) {
-    if (this.authService.isLoggedIn()) {
-      this.router.navigate([this.returnUrl]);
+    // Déjà connecté en tant qu'utilisateur ESPHERE → rediriger directement
+    if (this.authService.isLoggedInForPortal(ProfilType.ESPHERE)) {
+      this.router.navigate(['/home']);
     }
   }
 
@@ -78,16 +69,16 @@ export class LoginComponent implements OnInit, OnDestroy {
     this.destroy$.complete();
   }
 
-  /**
-   * Soumission du formulaire - VERSION ROBUSTE
-   */
+  // ── Soumission ─────────────────────────────────────────────────────────────
+
   onLogin(form: NgForm): void {
-    console.log('🔐 Tentative de connexion...');
-    
     if (form.invalid || this.isLoading) {
-      this.markFormGroupTouched(form);
+      Object.keys(form.controls).forEach(k => form.controls[k].markAsTouched());
       return;
     }
+
+    // Re-vérifier si le délai de verrouillage est expiré avant de bloquer
+    this.checkLoginAttempts();
 
     if (this.isAccountLocked()) {
       this.showLockoutMessage();
@@ -103,162 +94,112 @@ export class LoginComponent implements OnInit, OnDestroy {
 
     const { username, password } = this.credentials;
 
-    console.log('📤 Envoi requête login pour:', username);
-  const profilType=ProfilType.ESPHERE;
-    this.authService.login(username.trim(), password,profilType)
+    this.authService.login(username.trim(), password, ProfilType.ESPHERE)
       .pipe(
         takeUntil(this.destroy$),
-        finalize(() => {
-          this.isLoading = false;
-          console.log('🏁 Requête login terminée');
-        })
+        finalize(() => { this.isLoading = false; })
       )
       .subscribe({
         next: (response: AuthResponse<UserSession>) => {
-          console.log('📥 Réponse login reçue:', response);
-          
           if (response.success && response.data) {
-            this.messageService.add({
-              severity: 'success', 
-              summary: 'Connexion réussie', 
-              detail: response.message || 'Bienvenue !'
-            });
-            
             this.handleLoginSuccess(response.data);
-          
           } else {
-            // Ne devrait jamais arriver ici car géré dans le service
-            this.messageService.add({
-              severity: 'error', 
-              summary: 'Échec de connexion', 
-              detail: response.message || 'Erreur inconnue'
-            });
+            this.showMessage('error', 'Échec de connexion', response.message || 'Erreur inconnue');
           }
         },
         error: (error) => {
-          console.error('❌ Erreur login:', error);
-          
-          const errorMessage = error.error?.message || 'Erreur de connexion';
-          const errorCode = error.error?.errorCode;
-          
-          let severity: 'error' | 'warn' = 'error';
-          let summary = 'Échec de connexion';
-          
-          // Traitement spécial pour certains codes d'erreur
-          if (errorCode === 'PASSWORD_GRACE') {
-            severity = 'warn';
-            summary = 'Attention';
-          } else if (errorCode === 'PASSWORD_EXPIRED') {
-            severity = 'warn';
-            summary = 'Mot de passe expiré';
-          }
-          
-          this.messageService.add({
-            severity,
-            summary,
-            detail: errorMessage,
-            life: 5000
-          });
-          
-          this.handleLoginError(error);
+          const code    = error.errorCode ?? error.error?.errorCode;
+          const message = error.message   ?? error.error?.message ?? 'Erreur de connexion';
+
+          const severity = (code === 'PASSWORD_GRACE' || code === 'PASSWORD_EXPIRED') ? 'warn' : 'error';
+          const summary  = code === 'PASSWORD_EXPIRED' ? 'Mot de passe expiré'
+                         : code === 'PASSWORD_GRACE'   ? 'Attention'
+                         : 'Échec de connexion';
+
+          this.showMessage(severity as 'error' | 'warn', summary, message);
+          this.incrementAttempts();
+          this.credentials.password = '';
         }
       });
   }
 
-  private handleLoginSuccess(userSession: UserSession): void {
-    console.log('✅ Login success, userSession:', userSession);
-    
-    const user = userSession.userDTO;
-    
+  private handleLoginSuccess(session: UserSession): void {
+    const user = session.userDTO;
+
     if (!user) {
-      this.showErrorMessage('Erreur', 'Données utilisateur non valides');
+      this.showMessage('error', 'Erreur', 'Données utilisateur non valides');
       return;
     }
 
-    // Vérifier blocage compte
     if (user.echeck_connection === true) {
-      this.showErrorMessage(
-        'Compte bloqué', 
-        user.messageEcheck || 'Votre compte est temporairement bloqué'
-      );
-      this.incrementLoginAttempts();
+      this.showMessage('error', 'Compte bloqué', user.messageEcheck || 'Votre compte est temporairement bloqué');
+      this.incrementAttempts();
       return;
     }
 
-    // Succès final
-    this.resetLoginAttempts();
+    this.resetAttempts();
 
-    console.log('🚀 Navigation vers:', this.returnUrl);
+    // Enrichir le profil (profilAgent, canEdit) depuis ZEN_INFOS_ADMIN_AGENCE
+    this.authService.enrichProfileAfterLogin();
 
-    setTimeout(() => {
-      this.router.navigateByUrl("/home")
-    }, 1000);
+    // Charger les permissions Oracle en arrière-plan (sans bloquer la navigation)
+    this.modulePermissionService.loadUserPermissions()
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: perms => console.debug('Permissions chargées :', perms.length, 'modules'),
+        error: ()  => { /* fallback profilAgent géré dans ModulePermissionService */ }
+      });
+
+    this.showMessage('success', 'Connexion réussie', 'Bienvenue !');
+
+    setTimeout(() => this.router.navigateByUrl(this.returnUrl), 800);
   }
 
-  private handleLoginError(error: any): void {
-    this.incrementLoginAttempts();
-    this.credentials.password = '';
-  }
+  // ── Toggle visibilité mot de passe ─────────────────────────────────────────
 
-  togglePasswordVisibility(): void {
-    this.showPassword = !this.showPassword;
-  }
+  togglePasswordVisibility(): void { this.showPassword = !this.showPassword; }
+
+  // ── Verrouillage ───────────────────────────────────────────────────────────
 
   private checkLoginAttempts(): void {
-    const attempts = localStorage.getItem('loginAttempts');
+    const attempts    = localStorage.getItem('loginAttempts');
     const lastAttempt = localStorage.getItem('lastLoginAttempt');
-    
+
     if (attempts && lastAttempt) {
       this.loginAttempts = parseInt(attempts, 10);
-      const timeSinceLastAttempt = Date.now() - parseInt(lastAttempt, 10);
-      
-      if (timeSinceLastAttempt > this.lockoutTime) {
-        this.resetLoginAttempts();
+      if (Date.now() - parseInt(lastAttempt, 10) > this.LOCKOUT_MS) {
+        this.resetAttempts();
       }
     }
   }
 
-  private incrementLoginAttempts(): void {
+  private incrementAttempts(): void {
     this.loginAttempts++;
-    localStorage.setItem('loginAttempts', this.loginAttempts.toString());
+    localStorage.setItem('loginAttempts',    this.loginAttempts.toString());
     localStorage.setItem('lastLoginAttempt', Date.now().toString());
   }
 
-  private resetLoginAttempts(): void {
+  private resetAttempts(): void {
     this.loginAttempts = 0;
     localStorage.removeItem('loginAttempts');
     localStorage.removeItem('lastLoginAttempt');
   }
 
   private isAccountLocked(): boolean {
-    return this.loginAttempts >= this.maxLoginAttempts;
+    return this.loginAttempts >= this.MAX_ATTEMPTS;
   }
 
   private showLockoutMessage(): void {
-    const remainingTime = this.lockoutTime - (Date.now() - parseInt(localStorage.getItem('lastLoginAttempt') || '0', 10));
-    const minutes = Math.ceil(remainingTime / 60000);
-    
-    this.showErrorMessage(
-      'Compte temporairement verrouillé',
-      `Trop de tentatives échouées. Réessayez dans ${minutes} minute(s).`
-    );
+    const elapsed   = Date.now() - parseInt(localStorage.getItem('lastLoginAttempt') || '0', 10);
+    const remaining = Math.ceil((this.LOCKOUT_MS - elapsed) / 60_000);
+    const minutes   = Math.max(1, remaining);
+    this.showMessage('error', 'Compte temporairement verrouillé',
+      `Trop de tentatives échouées. Réessayez dans ${minutes} minute(s).`);
   }
 
-  private markFormGroupTouched(form: NgForm): void {
-    Object.keys(form.controls).forEach(key => {
-      form.controls[key].markAsTouched();
-    });
-  }
+  // ── Toast ──────────────────────────────────────────────────────────────────
 
-  private showSuccessMessage(summary: string, detail: string): void {
-    this.messageService.add({ severity: 'success', summary, detail, life: 3000 });
-  }
-
-  private showErrorMessage(summary: string, detail: string): void {
-    this.messageService.add({ severity: 'error', summary, detail, life: 5000 });
-  }
-
-  private showWarningMessage(summary: string, detail: string): void {
-    this.messageService.add({ severity: 'warn', summary, detail, life: 4000 });
+  private showMessage(severity: 'success' | 'error' | 'warn', summary: string, detail: string): void {
+    this.messageService.add({ severity, summary, detail, life: 5000 });
   }
 }

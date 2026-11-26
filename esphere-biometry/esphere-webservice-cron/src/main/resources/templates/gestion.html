@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:replace="~{fragments/layout :: layout(titre='Gestion acces', contenu=~{::section})}">
+<section>
+
+<div class="d-flex align-items-center gap-2 mb-4">
+    <h1 class="h3 fw-bold mb-0"><i class="bi bi-shield-lock me-2"></i>Gestion des acces</h1>
+    <a class="btn btn-outline-primary btn-sm" th:href="@{/webservice/dashboard/gestion/actes}">Corriger ou rejeter un acte</a>
+</div>
+
+<div class="alert alert-warning d-flex align-items-start gap-2">
+    <i class="bi bi-exclamation-triangle-fill fs-5 mt-1"></i>
+    <div>
+        <strong>Zone restreinte.</strong> Toute action ici necessite une authentification administrateur
+        et est tracee dans les journaux systeme. Les actions sont irreversibles sans une nouvelle operation.
+    </div>
+</div>
+
+<div class="row g-4">
+
+    <!-- ── Blocage / Déblocage police ───────────────────────────────── -->
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white border-0 pt-3">
+                <h2 class="h6 fw-semibold mb-0 text-danger">
+                    <i class="bi bi-lock me-2"></i>Bloquer / Debloquer une police
+                </h2>
+                <p class="text-muted small mb-0 mt-1">
+                    Bloque tous les membres actifs d'une police (non-paiement prime).
+                    Les membres deja desactives individuellement ne sont pas touches.
+                </p>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Police</label>
+                    <input type="text" id="policeGestion" oninput="planifierEtatPolice(this, 'etatPoliceGestion')" class="form-control"
+                           list="policesListGestion" placeholder="Saisir ou choisir une police..."
+                           autocomplete="off">
+                    <div id="etatPoliceGestion" class="small mt-2" role="status"></div><datalist id="policesListGestion">
+                        <option th:each="p : ${listePolices}" th:value="${p}"></option>
+                    </datalist>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-danger flex-fill" onclick="demanderAction('bloquer')">
+                        <i class="bi bi-lock me-1"></i>Bloquer la police
+                    </button>
+                    <button class="btn btn-success flex-fill" onclick="demanderAction('debloquer')">
+                        <i class="bi bi-unlock me-1"></i>Debloquer la police
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Désactivation / Réactivation individuelle ─────────────────── -->
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white border-0 pt-3">
+                <h2 class="h6 fw-semibold mb-0 text-warning">
+                    <i class="bi bi-person-dash me-2"></i>Desactiver / Reactiver un adherent
+                </h2>
+                <p class="text-muted small mb-0 mt-1">
+                    Action individuelle. Impossible sur un adherent bloque par action police.
+                </p>
+            </div>
+            <div class="card-body d-flex flex-column gap-2">
+
+                <!-- 1. Police -->
+                <div>
+                    <label class="form-label fw-semibold mb-1">Police</label>
+                    <input type="text" id="policeAdherentGestion" class="form-control form-control-sm"
+                           list="policesListAdh" placeholder="Choisir une police..." autocomplete="off"
+                           oninput="onPoliceAdherentChange(); planifierEtatPolice(this, 'etatPoliceAdherentGestion')">
+                    <div id="etatPoliceAdherentGestion" class="small mt-2" role="status"></div><datalist id="policesListAdh">
+                        <option th:each="p : ${listePolices}" th:value="${p}"></option>
+                    </datalist>
+                </div>
+
+                <!-- 2. Recherche nom -->
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" id="rechercheAdherentGestion" class="form-control"
+                           placeholder="Filtrer par nom ou matricule..."
+                           oninput="filtrerListeAdherents()" disabled>
+                </div>
+
+                <!-- 3. Liste résultats -->
+                <div id="listeAdherentsGestion" class="border rounded overflow-auto" style="max-height:220px;min-height:60px;background:#f8f9fa;">
+                    <div class="text-muted small text-center py-3" id="listeAdherentsPlaceholder">Choisissez une police pour charger les adherents.</div>
+                    <table class="table table-sm table-hover mb-0 d-none" id="tableAdherentsGestion">
+                        <thead class="table-light sticky-top">
+                            <tr><th>Nom</th><th>Matricule</th><th>Statut</th></tr>
+                        </thead>
+                        <tbody id="tbodyAdherentsGestion"></tbody>
+                    </table>
+                </div>
+
+                <!-- 4. Adhérent sélectionné -->
+                <div id="selectionAdherent" class="alert alert-warning py-2 px-3 d-none">
+                    <div class="small text-muted">Adherent selectionne</div>
+                    <div class="fw-semibold" id="nomAdherentSelectionne">-</div>
+                    <div class="text-muted small" id="codeAdherentSelectionne">-</div><div class="small mt-1" id="statutAdherentSelectionne"></div>
+                </div>
+
+                <!-- 5. Boutons action -->
+                <div class="d-flex gap-2 mt-auto">
+                    <button class="btn btn-warning flex-fill text-white btn-sm" id="btnDesactiverAdh"
+                            onclick="demanderAction('desactiver')" disabled>
+                        <i class="bi bi-person-dash me-1"></i>Desactiver
+                    </button>
+                    <button class="btn btn-success flex-fill btn-sm" id="btnReactiverAdh"
+                            onclick="demanderAction('reactiver')" disabled>
+                        <i class="bi bi-person-check me-1"></i>Reactiver
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Champ caché pour le code adhérent sélectionné -->
+    <input type="hidden" id="codeAdherentGestion">
+
+</div>
+
+<!-- ══ Modale d'authentification et confirmation ══════════════════════ -->
+<div class="modal fade" id="modalAuth" tabindex="-1" data-bs-backdrop="static" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-0">
+                <h5 class="modal-title fw-bold" id="modalAuthTitre">Confirmer l'action</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="annuler()"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Alerte résultat -->
+                <div id="authAlerte" class="alert d-none mb-3"></div>
+
+                <!-- Résumé de l'action -->
+                <div class="alert alert-light border mb-3">
+                    <div class="small text-muted">Action</div>
+                    <div class="fw-semibold" id="authResume">-</div>
+                </div>
+
+                <!-- Raison (non affichée pour réactivation) -->
+                <div class="mb-3" id="champRaisonDiv">
+                    <label class="form-label fw-semibold">Raison <span class="text-danger">*</span></label>
+                    <textarea id="champRaison" class="form-control" rows="2"
+                              placeholder="Motif de l'action (obligatoire)..."></textarea>
+                </div>
+
+                <!-- Authentification -->
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">Login administrateur <span class="text-danger">*</span></label>
+                    <input type="text" id="authLogin" class="form-control" placeholder="Votre login" autocomplete="off">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Mot de passe <span class="text-danger">*</span></label>
+                    <input type="password" id="authMdp" class="form-control" placeholder="Votre mot de passe">
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" onclick="annuler()">Annuler</button>
+                <button type="button" class="btn btn-primary" id="btnConfirmer" onclick="confirmerAction()">
+                    <i class="bi bi-check-circle me-1"></i>Confirmer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script th:inline="none">
+var actionEnCours = null;
+var modal = null;
+var tousLesAdherents = [];
+
+// ── Chargement adhérents par police ──────────────────────────────────
+var _policeAdherentTimer = null;
+function onPoliceAdherentChange() {
+    clearTimeout(_policeAdherentTimer);
+    _policeAdherentTimer = setTimeout(chargerAdherentsPolice, 400);
+}
+
+function chargerAdherentsPolice() {
+    var police = document.getElementById('policeAdherentGestion').value.trim();
+    var tbody  = document.getElementById('tbodyAdherentsGestion');
+    var table  = document.getElementById('tableAdherentsGestion');
+    var placeholder = document.getElementById('listeAdherentsPlaceholder');
+    var rechercheInput = document.getElementById('rechercheAdherentGestion');
+
+    // Réinitialiser sélection
+    selectionnerAdherent(null, null, null);
+
+    if (!police) {
+        tousLesAdherents = [];
+        table.classList.add('d-none');
+        placeholder.textContent = 'Choisissez une police pour charger les adherents.';
+        placeholder.classList.remove('d-none');
+        rechercheInput.disabled = true;
+        return;
+    }
+
+    placeholder.textContent = 'Chargement...';
+    placeholder.classList.remove('d-none');
+    table.classList.add('d-none');
+    rechercheInput.disabled = true;
+
+    fetch('/webservice/dashboard/adherents/search?police=' + encodeURIComponent(police) + '&limit=200')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            tousLesAdherents = data;
+            rechercheInput.disabled = false;
+            rechercheInput.value = '';
+            afficherAdherents(data);
+        })
+        .catch(function() {
+            placeholder.textContent = 'Erreur lors du chargement.';
+        });
+}
+
+function filtrerListeAdherents() {
+    var q = document.getElementById('rechercheAdherentGestion').value.toLowerCase().trim();
+    if (!q) { afficherAdherents(tousLesAdherents); return; }
+    var filtres = tousLesAdherents.filter(function(a) {
+        return (a.assurePrincipal && a.assurePrincipal.toLowerCase().includes(q))
+            || (a.matricule && a.matricule.toLowerCase().includes(q));
+    });
+    afficherAdherents(filtres);
+}
+
+function afficherAdherents(liste) {
+    var tbody = document.getElementById('tbodyAdherentsGestion');
+    var table = document.getElementById('tableAdherentsGestion');
+    var placeholder = document.getElementById('listeAdherentsPlaceholder');
+
+    tbody.innerHTML = '';
+    if (!liste || liste.length === 0) {
+        table.classList.add('d-none');
+        placeholder.textContent = 'Aucun adherent trouve.';
+        placeholder.classList.remove('d-none');
+        return;
+    }
+
+    liste.forEach(function(a) {
+        var tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        var statutBadge = a.bloque
+            ? '<span class="badge bg-danger">Bloqué par la police</span>'
+            : a.statut === '1'
+            ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Actif</span>'
+            : '<span class="badge bg-secondary-subtle text-secondary border">Désactivé</span>';
+        tr.innerHTML = '<td class="small">' + (a.assurePrincipal || '-') + '</td>'
+                     + '<td class="small text-muted">' + (a.matricule || '-') + '</td>'
+                     + '<td>' + statutBadge + '</td>';
+        tr.onclick = function() {
+            // Désélectionner ligne précédente
+            var prev = tbody.querySelector('tr.table-active');
+            if (prev) prev.classList.remove('table-active');
+            tr.classList.add('table-active');
+            selectionnerAdherent(a.codeAdherent, a.assurePrincipal, a.statut, a.bloque);
+        };
+        tbody.appendChild(tr);
+    });
+
+    placeholder.classList.add('d-none');
+    table.classList.remove('d-none');
+}
+
+function selectionnerAdherent(code, nom, statut, bloque) {
+    document.getElementById('codeAdherentGestion').value = code || '';
+    var bloc = document.getElementById('selectionAdherent');
+    var btnD = document.getElementById('btnDesactiverAdh');
+    var btnR = document.getElementById('btnReactiverAdh');
+
+    if (!code) {
+        bloc.classList.add('d-none');
+        btnD.disabled = true;
+        btnR.disabled = true;
+        return;
+    }
+    document.getElementById('nomAdherentSelectionne').textContent = nom || '-';
+    document.getElementById('codeAdherentSelectionne').textContent = code;
+    bloc.classList.remove('d-none');
+    btnD.disabled = false;
+    document.getElementById('statutAdherentSelectionne').textContent = bloque
+        ? 'Bloqué par la police : utilisez « Débloquer la police ».'
+        : statut === '1' ? 'Adhérent actif' : 'Adhérent désactivé';
+    btnR.disabled = bloque || statut === '1';
+    btnR.title = bloque ? 'Utilisez Débloquer la police' : '';
+}
+
+// ── Actions ──────────────────────────────────────────────────────────
+var etatsPolice = {};
+function planifierEtatPolice(champ, id) {
+    var vue = document.getElementById(id);
+    var police = champ.value.trim();
+    clearTimeout(etatsPolice[id]);
+    var demande = {};
+    vue.demandeEtat = demande;
+    vue.textContent = police ? 'Vérification de la police…' : '';
+    if (!police) return;
+    etatsPolice[id] = setTimeout(async function() {
+        try {
+            var r = await fetch('/webservice/police/' + encodeURIComponent(police) + '/statut');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var p = (await r.json()).data;
+            if (vue.demandeEtat !== demande) return;
+            if (!p) {
+                vue.textContent = 'Police introuvable.';
+                return;
+            }
+            var date = p.dateEcheance ? p.dateEcheance.split('-').reverse().join('/') : 'non renseignée';
+            var etat = !p.dateEcheance ? 'Échéance inconnue' :
+                p.statut === 'ACTIF' ? 'Police en cours' :
+                p.nbJoursRestants === 0 ? 'Police arrivée à échéance aujourd’hui' : 'Police expirée';
+            vue.textContent = etat + ' · Échéance : ' + date +
+                ' · ' + (p.bloquee ? 'Police bloquée administrativement' : 'Police non bloquée') +
+                (p.dateEcheance && p.statut !== 'ACTIF' ? ' · Débloquer ou réactiver ne prolonge pas la couverture.' : '');
+        } catch (e) {
+            if (vue.demandeEtat === demande) vue.textContent = 'État de la police indisponible.';
+        }
+    }, 300);
+}
+
+function demanderAction(type) {
+    var police = document.getElementById('policeGestion').value.trim();
+    var code   = document.getElementById('codeAdherentGestion').value.trim();
+
+    if ((type === 'bloquer' || type === 'debloquer') && !police) {
+        alert('Veuillez saisir une police.'); return;
+    }
+    if ((type === 'desactiver' || type === 'reactiver') && !code) {
+        alert('Veuillez saisir un code adherent.'); return;
+    }
+
+    actionEnCours = type;
+    var titres = {
+        bloquer:   'Bloquer la police',
+        debloquer: 'Debloquer la police',
+        desactiver:'Desactiver un adherent',
+        reactiver: 'Reactiver un adherent'
+    };
+    var resumes = {
+        bloquer:   'Bloquer la police : ' + police,
+        debloquer: 'Debloquer la police : ' + police,
+        desactiver:'Desactiver l\'adherent : ' + code,
+        reactiver: 'Reactiver l\'adherent : ' + code
+    };
+
+    document.getElementById('modalAuthTitre').textContent = titres[type];
+    document.getElementById('authResume').textContent = resumes[type] + ' — ' +
+        document.getElementById(code && (type === 'reactiver' || type === 'desactiver')
+            ? 'etatPoliceAdherentGestion' : 'etatPoliceGestion').textContent;
+    document.getElementById('champRaisonDiv').style.display = (type === 'reactiver') ? 'none' : '';
+    document.getElementById('authAlerte').className = 'alert d-none mb-3';
+    document.getElementById('authLogin').value = '';
+    document.getElementById('authMdp').value = '';
+    document.getElementById('champRaison').value = '';
+    var bouton = document.getElementById('btnConfirmer');
+    bouton.textContent = 'Confirmer';
+    bouton.onclick = confirmerAction;
+    bouton.disabled = false;
+
+    modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAuth'));
+    modal.show();
+}
+
+function annuler() { actionEnCours = null; }
+
+function confirmerAction() {
+    if (!actionEnCours || document.getElementById('btnConfirmer').disabled) return;
+    var login   = document.getElementById('authLogin').value.trim();
+    var mdp     = document.getElementById('authMdp').value;
+    var raison  = document.getElementById('champRaison').value.trim();
+    var police  = document.getElementById('policeGestion').value.trim();
+    var code    = document.getElementById('codeAdherentGestion').value.trim();
+
+    if (!login || !mdp) { afficherAlerte('danger', 'Login et mot de passe obligatoires.'); return; }
+    if (actionEnCours !== 'reactiver' && !raison) { afficherAlerte('danger', 'La raison est obligatoire.'); return; }
+
+    document.getElementById('btnConfirmer').disabled = true;
+
+    var endpoints = {
+        bloquer:    '/webservice/dashboard/gestion/bloquer',
+        debloquer:  '/webservice/dashboard/gestion/debloquer',
+        desactiver: '/webservice/dashboard/gestion/desactiver-adherent',
+        reactiver:  '/webservice/dashboard/gestion/reactiver-adherent'
+    };
+
+    var body = new URLSearchParams();
+    body.append('login', login);
+    body.append('motDePasse', mdp);
+    if (actionEnCours === 'bloquer' || actionEnCours === 'debloquer') {
+        body.append('police', police);
+        body.append('raison', raison);
+    } else {
+        body.append('codeAdherent', code);
+        if (actionEnCours === 'desactiver') body.append('raison', raison);
+    }
+
+    fetch(endpoints[actionEnCours], { method: 'POST', body: body })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.ok) {
+                afficherAlerte('success', '<i class="bi bi-check-circle me-2"></i>' + data.message);
+                document.getElementById('btnConfirmer').textContent = 'Fermer';
+                document.getElementById('btnConfirmer').onclick = function() { window.location.reload(); };
+                document.getElementById('btnConfirmer').disabled = false;
+            } else {
+                afficherAlerte('danger', '<i class="bi bi-x-circle me-2"></i>' + data.message);
+                document.getElementById('btnConfirmer').disabled = false;
+            }
+        })
+        .catch(function() {
+            afficherAlerte('danger', 'Erreur reseau. Verifiez la connexion.');
+            document.getElementById('btnConfirmer').disabled = false;
+        });
+}
+
+function afficherAlerte(type, html) {
+    var el = document.getElementById('authAlerte');
+    el.className = 'alert alert-' + type + ' mb-3';
+    el.innerHTML = html;
+}
+
+</script>
+
+<!-- ══ Historique des actions de gestion ════════════════════════════ -->
+<div class="mt-5">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="h5 fw-bold mb-0"><i class="bi bi-journal-text me-2"></i>Historique des actions</h2>
+        <button class="btn btn-outline-secondary btn-sm no-print" onclick="window.print()">
+            <i class="bi bi-printer me-1"></i>Imprimer
+        </button>
+    </div>
+
+    <!-- Filtres historique -->
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body py-3">
+            <form method="get" th:action="@{/webservice/dashboard/gestion}">
+                <div class="row g-2 mb-2">
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small text-muted mb-1">Type d'action</label>
+                        <select class="form-select form-select-sm" name="typeAction">
+                            <option value="">Toutes les actions</option>
+                            <option th:each="t : ${typesAction}" th:value="${t}"
+                                    th:text="${t.replace('_',' ')}"
+                                    th:selected="${t == typeActionSelectionne}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small text-muted mb-1">Operateur (login)</label>
+                        <input type="text" class="form-control form-control-sm" name="operateur"
+                               placeholder="Login admin" th:value="${operateurFiltre}">
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small text-muted mb-1">Police</label>
+                        <input type="text" class="form-control form-control-sm" name="policeHisto"
+                               placeholder="Numero de police" th:value="${policeHistoFiltre}">
+                    </div>
+                    <div class="col-sm-6 col-lg-3 d-flex align-items-end gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm flex-fill">
+                            <i class="bi bi-funnel me-1"></i>Filtrer
+                        </button>
+                        <a th:href="@{/webservice/dashboard/gestion}" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-x-lg"></i>
+                        </a>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-sm-6 col-lg-4">
+                        <label class="form-label small text-muted mb-1">Date debut</label>
+                        <input type="datetime-local" class="form-control form-control-sm" name="dateDebut"
+                               th:value="${dateDebut != null ? #temporals.format(dateDebut, 'yyyy-MM-dd''T''HH:mm') : ''}">
+                    </div>
+                    <div class="col-sm-6 col-lg-4">
+                        <label class="form-label small text-muted mb-1">Date fin</label>
+                        <input type="datetime-local" class="form-control form-control-sm" name="dateFin"
+                               th:value="${dateFin != null ? #temporals.format(dateFin, 'yyyy-MM-dd''T''HH:mm') : ''}">
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Tableau -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Type d'action</th>
+                        <th>Operateur</th>
+                        <th>Police</th>
+                        <th>Adherent</th>
+                        <th>Raison / Justification</th>
+                        <th class="text-end">Adherents touches</th>
+                        <th class="text-end">Ayants droit</th>
+                        <th>Resultat</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:if="${historiqueActions == null or historiqueActions.isEmpty()}">
+                        <td colspan="9" class="text-center text-muted py-4">Aucune action enregistree.</td>
+                    </tr>
+                    <tr th:each="a : ${historiqueActions}">
+                        <td class="small text-nowrap" th:text="${#temporals.format(a.dateAction, 'dd/MM/yyyy HH:mm')}">-</td>
+                        <td>
+                            <span th:class="${'badge ' + (a.typeAction.contains('BLOCAGE') ? 'bg-danger-subtle text-danger' : (a.typeAction.contains('DEBLOCAGE') ? 'bg-success-subtle text-success' : (a.typeAction.contains('DESACTIVATION') ? 'bg-warning-subtle text-warning' : 'bg-primary-subtle text-primary')))}"
+                                  th:text="${a.typeAction.replace('_',' ')}">-</span>
+                        </td>
+                        <td class="fw-semibold small" th:text="${a.operateur}">-</td>
+                        <td><code th:if="${a.police != null}" th:text="${a.police}">-</code>
+                            <span th:if="${a.police == null}" class="text-muted">-</span></td>
+                        <td class="small" th:text="${a.codeAdherent != null ? a.codeAdherent : '-'}">-</td>
+                        <td class="small text-muted" th:text="${a.raison != null ? a.raison : '-'}">-</td>
+                        <td class="text-end" th:text="${a.nbAdherents != null ? a.nbAdherents : '-'}">-</td>
+                        <td class="text-end" th:text="${a.nbAyantsDroit != null ? a.nbAyantsDroit : '-'}">-</td>
+                        <td>
+                            <span th:if="${a.succes}" class="badge bg-success-subtle text-success">OK</span>
+                            <span th:unless="${a.succes}" class="badge bg-danger-subtle text-danger">ECHEC</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <!-- Pagination -->
+        <div class="card-footer bg-white border-0 d-flex justify-content-between align-items-center py-2"
+             th:if="${historiqueActions != null and historiqueActions.totalPages > 1}">
+            <span class="text-muted small">
+                Page <span th:text="${historiqueActions.number + 1}">1</span>
+                / <span th:text="${historiqueActions.totalPages}">1</span>
+                &middot; <span th:text="${historiqueActions.totalElements}">0</span> actions
+            </span>
+            <nav>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item" th:classappend="${historiqueActions.first} ? 'disabled'">
+                        <a class="page-link" th:href="@{/webservice/dashboard/gestion(typeAction=${typeActionSelectionne},
+                            operateur=${operateurFiltre},policeHisto=${policeHistoFiltre},
+                            dateDebut=${dateDebut != null ? #temporals.format(dateDebut, 'yyyy-MM-dd''T''HH:mm') : null},
+                            dateFin=${dateFin != null ? #temporals.format(dateFin, 'yyyy-MM-dd''T''HH:mm') : null},
+                            page=${historiqueActions.number - 1})}">Precedent</a>
+                    </li>
+                    <li class="page-item" th:classappend="${historiqueActions.last} ? 'disabled'">
+                        <a class="page-link" th:href="@{/webservice/dashboard/gestion(typeAction=${typeActionSelectionne},
+                            operateur=${operateurFiltre},policeHisto=${policeHistoFiltre},
+                            dateDebut=${dateDebut != null ? #temporals.format(dateDebut, 'yyyy-MM-dd''T''HH:mm') : null},
+                            dateFin=${dateFin != null ? #temporals.format(dateFin, 'yyyy-MM-dd''T''HH:mm') : null},
+                            page=${historiqueActions.number + 1})}">Suivant</a>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+</section>
+</th:block>
+</body>
+</html>

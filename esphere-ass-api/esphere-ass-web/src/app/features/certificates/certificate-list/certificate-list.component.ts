@@ -24,7 +24,8 @@ export class CertificateListComponent  implements OnInit {
   showModal    = false;
   errorMessage = '';
   searchTerm   = '';
- 
+  stateFilter  = '';   // '' | 'issued' | 'suspended' | 'cancelled' | 'terminated'
+
   // Pagination
   currentPage = 1;
   pageSize    = 10;
@@ -42,6 +43,7 @@ export class CertificateListComponent  implements OnInit {
   // Prévisualisation / impression
   previewProduction: any = null;
   showPreview = false;
+  previewReference: string | null = null;
  
   constructor(private certificateService: CertificateService) {}
  
@@ -66,8 +68,12 @@ export class CertificateListComponent  implements OnInit {
   filterProductions(): void {
     const term = this.searchTerm.toLowerCase();
     this.filteredProductions = this.productions.filter(p => {
+      // Filtre par état
+      if (this.stateFilter) {
+        const st = this.getProductionStatus(p);
+        if (st.key !== 'STATUS_' + this.stateFilter.toUpperCase()) return false;
+      }
       if (!term) return true;
-      // Recherche sur référence, agence, assuré ET tous les n° de police
       const policeMatch = (p.data?.certificates ?? []).some(
         (c: any) => c.police_number?.toLowerCase().includes(term)
       );
@@ -113,7 +119,8 @@ export class CertificateListComponent  implements OnInit {
     this.selectedProduction = null;
   }
 
-  openPreview(prod: any): void {
+  openPreview(prod: any, reference: string | null = null): void {
+    this.previewReference = reference;
     this.previewProduction = prod;
     this.showPreview       = true;
   }
@@ -121,6 +128,22 @@ export class CertificateListComponent  implements OnInit {
   closePreview(): void {
     this.showPreview       = false;
     this.previewProduction = null;
+  }
+
+  private certState(cert: any): string {
+    return ((cert.state?.name ?? cert.state) ?? '').toString().toLowerCase();
+  }
+
+  isCertActive(cert: any):      boolean { const s = this.certState(cert); return s === 'active' || s === 'issued' || s === ''; }
+  isCertSuspended(cert: any):   boolean { return this.certState(cert) === 'suspended'; }
+  isCertCancelled(cert: any):   boolean { return this.certState(cert) === 'cancelled'; }
+  isCertTerminated(cert: any):  boolean { return this.certState(cert) === 'terminated'; }
+
+  getCertDotColor(cert: any): string {
+    if (this.isCertSuspended(cert))  return '#f39c12';
+    if (this.isCertCancelled(cert))  return '#e74c3c';
+    if (this.isCertTerminated(cert)) return '#495057';
+    return '#17a2b8';
   }
 
   /** Retourne le premier n° de police d'une production */

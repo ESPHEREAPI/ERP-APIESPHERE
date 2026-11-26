@@ -32,14 +32,38 @@ export interface ProductionRequest {
   circulation_zone: string;
   driver_permis: string;
   vehicle_has_trailer: boolean;
-  trailer_licence_plate?: string;
+  trailer_licence_plate?: string | null;
+  trailer_brand?: string | null;
+  trailer_model?: string | null;
+  trailer_chassis?: string | null;
+  trailer_first_registration_date?: string | null;
+  trailer_category?: string | null;
+  trailer_genre?: string | null;
+  trailer_type?: string | null;
+  trailer_gross_weight?: number | null;
+  trailer_payload_capacity?: number | null;
   driver_name: string;
   driver_birthdate: string;
   driver_licence_issued_at: string;
   insured_code: string;
   insured_profession: string;
+  insured_profession_label?: string;
   insured_city: string;
-
-
+  vehicle_displacement?: number;
+  payload_capacity?: number;
+  civil_liability?: boolean;
+  vehicle_dual_control?: boolean;
+  vehicle_is_utility?: boolean;
+  vehicle_engine_type?: boolean;
+  driver_licence_number?: string;
+  driver_licence_category?: string;
+  vignette: number | null;
+  prime_nette: number | null;
+  prime_total: number | null;
+  tva: number | null;
+  code_exoneration?: string | null;
+  carte_rose?: number | null;
+  fichier_central?: number | null;
+  accessoires?: number | null;
 
 }

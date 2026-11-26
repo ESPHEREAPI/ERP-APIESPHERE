@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivate, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { AuthService } from './auth.service';
 import { ProfilAgent } from '../model/infos-admin-agence.model';
+import { resolveActivePortal } from './portal-detector.util';
 
 /**
  * Guard de contrôle d'accès par profilAgent.
@@ -35,7 +36,8 @@ export class ProfilGuard implements CanActivate {
       return true;
     }
 
-    const profilAgent = this.authService.currentUserValue?.profilAgent;
+    const portal      = resolveActivePortal(_state.url);
+    const profilAgent = this.authService.getSessionForPortal(portal)?.profilAgent;
 
     // profilAgent présent et autorisé → accès accordé
     if (profilAgent && profilsAutorises.includes(profilAgent)) {

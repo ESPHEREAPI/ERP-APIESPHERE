@@ -1,41 +1,25 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESPHERE-ASS | Connexion</title>
+<!-- Toast notifications -->
+<p-toast position="top-right" [life]="5000"></p-toast>
 
-  <!-- Font Awesome -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-  <!-- Theme style -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/admin-lte/3.2.0/css/adminlte.min.css">
-  <!-- Google Font: Source Sans Pro -->
-  <link href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback" rel="stylesheet">
-</head>
-
-<body class="hold-transition login-page">
-
-  <!-- Toast notifications -->
-  <p-toast position="top-right" [life]="5000"></p-toast>
-
+<div class="login-page hold-transition">
   <div class="login-box">
-    <!-- Login logo -->
+
+    <!-- Logo -->
     <div class="login-logo">
       <a href="#">
-        <img src="../1logo.png"
+        <img src="1logo.png"
              alt="Zenithe Logo"
              class="brand-image img-circle elevation-3 mb-2"
-             style="opacity: .9; width: 80px; height: 80px;">
-       <br>
-        <b class="text-primary"></b>
-
-          <b class="login-logo bold-text">ESPHERE </b>
-              <span class="text-sm">  Orass-Web</span>
+             style="opacity:.9; width:80px; height:80px;">
+        <br>
+        <b class="login-logo bold-text">ESPHERE</b>
+        <span class="text-sm"> Orass-Web</span>
       </a>
     </div>
 
-    <!-- Login box -->
+    <!-- Card -->
     <div class="card card-outline card-primary shadow">
+
       <div class="card-header text-center">
         <h4 class="h4 text-primary mb-0">
           <i class="fas fa-sign-in-alt mr-2"></i>{{ 'LOGIN.TITLE' | translate }}
@@ -44,25 +28,24 @@
 
       <div class="card-body">
         <p class="login-box-msg text-muted">
-          <i class="fas fa-user-shield mr-1"></i>
-          {{ 'LOGIN.SUBTITLE' | translate }}
+          <i class="fas fa-user-shield mr-1"></i>{{ 'LOGIN.SUBTITLE' | translate }}
         </p>
 
-        <!-- Loading indicator -->
+        <!-- Spinner -->
         <div *ngIf="isLoading" class="text-center mb-3">
           <div class="spinner-border text-primary" role="status">
             <span class="sr-only">{{ 'LOGIN.LOADING' | translate }}</span>
           </div>
         </div>
 
-        <!-- Login Form -->
+        <!-- Formulaire -->
         <form #loginForm="ngForm"
               (ngSubmit)="onLogin(loginForm)"
               novalidate
               autocomplete="on"
               [class.was-validated]="loginForm.submitted">
 
-          <!-- Username field -->
+          <!-- Identifiant -->
           <div class="input-group mb-3">
             <input type="text"
                    class="form-control"
@@ -72,21 +55,22 @@
                    #usernameField="ngModel"
                    required
                    autocomplete="username"
-                   [class.is-invalid]="usernameField.invalid && (usernameField.dirty || usernameField.touched)"
-                   [class.is-valid]="usernameField.valid && (usernameField.dirty || usernameField.touched)"
                    maxlength="100"
-                   [disabled]="isLoading">
+                   [disabled]="isLoading"
+                   [class.is-invalid]="usernameField.invalid && (usernameField.dirty || usernameField.touched)"
+                   [class.is-valid]="usernameField.valid   && (usernameField.dirty || usernameField.touched)">
             <div class="input-group-append">
               <div class="input-group-text">
                 <span class="fas fa-user-shield"></span>
               </div>
             </div>
-            <div class="invalid-feedback" *ngIf="usernameField.invalid && (usernameField.dirty || usernameField.touched)">
+            <div class="invalid-feedback"
+                 *ngIf="usernameField.invalid && (usernameField.dirty || usernameField.touched)">
               <div *ngIf="usernameField.errors?.['required']">{{ 'COMMON.REQUIRED' | translate }}</div>
             </div>
           </div>
 
-          <!-- Password field -->
+          <!-- Mot de passe -->
           <div class="input-group mb-3">
             <input [type]="showPassword ? 'text' : 'password'"
                    class="form-control"
@@ -96,11 +80,11 @@
                    #passwordField="ngModel"
                    required
                    minlength="6"
-                   autocomplete="current-password"
-                   [class.is-invalid]="passwordField.invalid && (passwordField.dirty || passwordField.touched)"
-                   [class.is-valid]="passwordField.valid && (passwordField.dirty || passwordField.touched)"
                    maxlength="128"
-                   [disabled]="isLoading">
+                   autocomplete="current-password"
+                   [disabled]="isLoading"
+                   [class.is-invalid]="passwordField.invalid && (passwordField.dirty || passwordField.touched)"
+                   [class.is-valid]="passwordField.valid   && (passwordField.dirty || passwordField.touched)">
             <div class="input-group-append">
               <button class="btn btn-outline-secondary"
                       type="button"
@@ -110,13 +94,14 @@
                 <span class="fas" [ngClass]="showPassword ? 'fa-eye-slash' : 'fa-eye'"></span>
               </button>
             </div>
-            <div class="invalid-feedback" *ngIf="passwordField.invalid && (passwordField.dirty || passwordField.touched)">
+            <div class="invalid-feedback"
+                 *ngIf="passwordField.invalid && (passwordField.dirty || passwordField.touched)">
               <div *ngIf="passwordField.errors?.['required']">{{ 'COMMON.REQUIRED' | translate }}</div>
               <div *ngIf="passwordField.errors?.['minlength']">{{ 'COMMON.MIN_LENGTH' | translate:{ min: 6 } }}</div>
             </div>
           </div>
 
-          <!-- Remember me and Login button -->
+          <!-- Remember me + Bouton -->
           <div class="row align-items-center">
             <div class="col-8">
               <div class="icheck-primary">
@@ -125,41 +110,37 @@
                        name="remember"
                        [(ngModel)]="credentials.remember"
                        [disabled]="isLoading">
-                <label for="remember" class="text-sm">
-                  {{ 'LOGIN.REMEMBER' | translate }}
-                </label>
+                <label for="remember" class="text-sm">{{ 'LOGIN.REMEMBER' | translate }}</label>
               </div>
             </div>
             <div class="col-4">
               <button type="submit"
                       class="btn btn-primary btn-block custom-btn"
                       [disabled]="loginForm.invalid || isLoading">
-                <span *ngIf="!isLoading">
+                <ng-container *ngIf="!isLoading">
                   <i class="fas fa-sign-in-alt mr-2"></i>{{ 'LOGIN.SUBMIT' | translate }}
-                </span>
-                <span *ngIf="isLoading">
+                </ng-container>
+                <ng-container *ngIf="isLoading">
                   <i class="fas fa-spinner fa-spin mr-2"></i>{{ 'LOGIN.LOADING' | translate }}
-                </span>
+                </ng-container>
               </button>
             </div>
           </div>
         </form>
 
-        <!-- Language switcher -->
+        <!-- Sélecteur de langue -->
         <div class="mt-3 text-center">
           <div class="lang-switcher">
             <span class="lang-label text-muted text-sm mr-2">
               <i class="fas fa-globe mr-1"></i>{{ 'LANG.SELECT' | translate }} :
             </span>
-            <button type="button"
-                    class="btn btn-sm lang-btn mr-1"
+            <button type="button" class="btn btn-sm lang-btn mr-1"
                     [class.btn-primary]="currentLang === 'fr'"
                     [class.btn-outline-secondary]="currentLang !== 'fr'"
                     (click)="languageService.use('fr')">
               🇫🇷 FR
             </button>
-            <button type="button"
-                    class="btn btn-sm lang-btn"
+            <button type="button" class="btn btn-sm lang-btn"
                     [class.btn-primary]="currentLang === 'en'"
                     [class.btn-outline-secondary]="currentLang !== 'en'"
                     (click)="languageService.use('en')">
@@ -168,16 +149,15 @@
           </div>
         </div>
 
-        <!-- Additional links -->
+        <!-- Mot de passe oublié -->
         <div class="mt-3 text-center">
-          <p class="mb-1">
-            <a href="#" class="text-primary">
-              <i class="fas fa-key mr-1"></i>{{ currentLang === 'fr' ? 'Mot de passe oublié ?' : 'Forgot password?' }}
-            </a>
-          </p>
+          <a href="#" class="text-primary">
+            <i class="fas fa-key mr-1"></i>
+            {{ currentLang === 'fr' ? 'Mot de passe oublié ?' : 'Forgot password?' }}
+          </a>
         </div>
 
-        <!-- Security notice -->
+        <!-- Notice sécurité -->
         <div class="alert alert-info mt-3" role="alert">
           <i class="fas fa-info-circle mr-2"></i>
           <small>
@@ -192,11 +172,10 @@
       <div class="card-footer text-center text-muted">
         <small>
           <i class="fas fa-shield-alt mr-1"></i>
-          © {{ currentYear }} ESPHERE  Orass-Web - {{ currentLang === 'fr' ? 'Tous droits réservés' : 'All rights reserved' }}
+          © {{ currentYear }} ESPHERE Orass-Web —
+          {{ currentLang === 'fr' ? 'Tous droits réservés' : 'All rights reserved' }}
         </small>
       </div>
     </div>
   </div>
-
-</body>
-</html>
+</div>

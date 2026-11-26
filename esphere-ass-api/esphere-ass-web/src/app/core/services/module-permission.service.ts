@@ -1,79 +1,102 @@
-import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-
+import { HttpClient } from '@angular/common/http';
 import { catchError, map, Observable, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
+import { ProfilType } from '../../shared/enum/ProfilType';
 
-@Injectable({
-  providedIn: 'root'
-})
+/** Modules accessibles par profilAgent */
+const PROFILE_MODULES: Record<string, string[]> = {
+  ADMINISTRATEUR: [
+    'auto_insurance', 'A_TIRD', 'adp_insurance', 'insured_management',
+    'ird_insurance', 'transport', 'credit_caution', 'agriculture',
+    'ref_auto_insurance', 'ref_A_TIRD', 'ref_adp_insurance',
+    'general_accounting', 'agency_accounting', 'reporting', 'settings', 'admin',
+  ],
+  CHEF_BUREAU_DIRECT_SIEGE: [
+    'auto_insurance', 'A_TIRD', 'adp_insurance', 'insured_management',
+    'ird_insurance', 'transport', 'credit_caution', 'agriculture',
+    'ref_auto_insurance', 'ref_A_TIRD', 'ref_adp_insurance',
+    'general_accounting', 'agency_accounting', 'reporting', 'settings',
+  ],
+  CHEF_BUREAU_AGENT: [
+    'auto_insurance', 'A_TIRD', 'adp_insurance', 'insured_management',
+    'ird_insurance', 'transport', 'credit_caution', 'agriculture',
+    'reporting', 'settings',
+  ],
+  // PRODUCTEUR est redirigé directement vers /certificates/validation — pas de modules
+  PRODUCTEUR: [],
+};
+
+@Injectable({ providedIn: 'root' })
 export class ModulePermissionService {
 
-  private readonly API_URL = '/api/permissions';
+  constructor(private http: HttpClient, private authService: AuthService) {}
 
-  constructor(private http: HttpClient, private authService: AuthService) { }
-
+  /**
+   * Vérifie si l'utilisateur ESPHERE connecté a accès à un module.
+   * Priorité : permissions stockées (serveur) → droits par profilAgent (fallback).
+   */
   hasModuleAccess(moduleCode: string): boolean {
-    const user = this.authService.currentUserValue?.userDTO;
-    if (!user) return false;
+    const session = this.authService.getSessionForPortal(ProfilType.ESPHERE);
+    if (!session?.userDTO) return false;
 
-    // For system users, grant all access
-    //if (user.typeUtilisateur === 'UTILISATEUR_SYSTEM') {
-     // return true;
-    //}
-
-    // Check user permissions from localStorage or session
-    const permissions = this.getUserPermissions();
-    return permissions.includes(moduleCode);
-  }
-
-  private getUserPermissions(): string[] {
-    // In real implementation, this would come from the server
-    // For now, return stored permissions or default set
-    const storedPermissions = localStorage.getItem('userPermissions');
-    if (storedPermissions) {
-      return JSON.parse(storedPermissions);
+    // Permissions chargées depuis le serveur (si disponibles)
+    const stored = localStorage.getItem('userPermissions_esphere');
+    if (stored) {
+      try {
+        const perms: string[] = JSON.parse(stored);
+        return perms.includes(moduleCode);
+      } catch { /* JSON corrompu → fallback */ }
     }
 
-    // Default permissions for demo
-    return ['admin', 'settings', 'reporting'];
+    // Fallback : droits par profilAgent
+    const profil = session.profilAgent as string | undefined;
+    const allowed = (profil && PROFILE_MODULES[profil]) ?? [];
+    return allowed.includes(moduleCode);
   }
 
+  /**
+   * Charge les permissions depuis Oracle (MENU_PROFIL_USER + MENU_POSTE_TRAVAIL)
+   * et les met en cache dans localStorage.
+   * À appeler après le login.
+   */
   loadUserPermissions(): Observable<string[]> {
-    const user = this.authService.currentUserValue?.userDTO;
-    if (!user) return throwError(() => new Error('No user logged in'));
+    const session = this.authService.getSessionForPortal(ProfilType.ESPHERE);
+    if (!session?.userDTO?.username) return throwError(() => new Error('Aucun utilisateur connecté'));
 
-    return this.http.get<string[]>(`${this.API_URL}/user/${user.username}/modules`)
-      .pipe(
-        map((permissions: string[]) => {
-          localStorage.setItem('userPermissions', JSON.stringify(permissions));
-          return permissions;
-        }),
-        catchError(error => {
-          console.error('Error loading permissions:', error);
-          return throwError(() => error);
-        })
-      );
+    const username = session.userDTO.username;
+
+    return this.http.get<{ success: boolean; data: string[] }>(`/gateway-proxy/api/esphere-ass-microservice-admin/auth/modules/${username}`).pipe(
+      map(response => {
+        const perms: string[] = response?.data ?? [];
+        localStorage.setItem('userPermissions_esphere', JSON.stringify(perms));
+        return perms;
+      }),
+      catchError(err => {
+        // En cas d'erreur réseau, on tombe sur le fallback profilAgent
+        console.warn('Impossible de charger les permissions depuis Oracle, fallback profil :', err);
+        return throwError(() => err);
+      })
+    );
+  }
+
+  /** Vide le cache de permissions (à appeler à la déconnexion) */
+  clearPermissions(): void {
+    localStorage.removeItem('userPermissions_esphere');
   }
 }
 
-// password-strength.util.ts
+// ── Utilitaire force mot de passe ─────────────────────────────────────────────
 export class PasswordStrengthUtil {
   static calculateStrength(password: string): number {
     if (!password) return 0;
-
     let score = 0;
-
-    // Length check
-    if (password.length >= 8) score += 25;
-    if (password.length >= 12) score += 25;
-
-    // Character variety checks
-    if (/[a-z]/.test(password)) score += 10;
-    if (/[A-Z]/.test(password)) score += 10;
-    if (/[0-9]/.test(password)) score += 10;
+    if (password.length >= 8)          score += 25;
+    if (password.length >= 12)         score += 25;
+    if (/[a-z]/.test(password))        score += 10;
+    if (/[A-Z]/.test(password))        score += 10;
+    if (/[0-9]/.test(password))        score += 10;
     if (/[^A-Za-z0-9]/.test(password)) score += 20;
-
     return Math.min(score, 100);
   }
 

@@ -9,12 +9,17 @@ import { AuthResponse }  from '../model/auth-response';
 import { ProfilType }    from '../../shared/enum/ProfilType';
 import { environment }   from '../../../environments/environment';
 import { InfosAdminAgence } from '../model/infos-admin-agence.model';
+import { resolveActivePortal, setLastActivePortal } from './portal-detector.util';
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
+/** Clés de stockage namespaced par portail — évite la collision entre ESPHERE et PAYLOAD */
 const STORAGE_KEYS = {
-  TOKEN : 'auth_token',
-  USER  : 'current_user',
+  token : (portal: ProfilType) => `auth_token_${portal.toLowerCase()}`,
+  user  : (portal: ProfilType) => `current_user_${portal.toLowerCase()}`,
+  /** Anciennes clés non-namespaced (migration) */
+  LEGACY_TOKEN : 'auth_token',
+  LEGACY_USER  : 'current_user',
 } as const;
 
 const TIMEOUTS = {
@@ -225,13 +230,57 @@ export class AuthService implements OnDestroy {
   // ── Session ────────────────────────────────────────────────────────────────
 
   clearAuthData(): void {
+    const portal = this.currentUserValue?.profilType;
     try {
-      localStorage.removeItem(STORAGE_KEYS.USER);
-      localStorage.removeItem(STORAGE_KEYS.TOKEN);
+      if (portal) {
+        localStorage.removeItem(STORAGE_KEYS.user(portal));
+        localStorage.removeItem(STORAGE_KEYS.token(portal));
+      }
+      // Nettoyage des anciennes clés non-namespaced (migration)
+      localStorage.removeItem(STORAGE_KEYS.LEGACY_USER);
+      localStorage.removeItem(STORAGE_KEYS.LEGACY_TOKEN);
+      // Réinitialise la langue → redémarre en français au prochain login
+      localStorage.removeItem('esphere_lang');
     } catch { /* localStorage indisponible (SSR, private browsing) */ }
 
     this.currentUserSubject.next(null);
     this.cancelRefreshTimer();
+  }
+
+  // ── Sessions par portail ───────────────────────────────────────────────────
+
+  /** Retourne la session stockée pour un portail donné sans modifier l'état courant. */
+  getSessionForPortal(portal: ProfilType): UserSession | null {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.user(portal));
+      if (!raw) return null;
+      const user: UserSession = JSON.parse(raw);
+      if (user.expiresAt) user.expiresAt = new Date(user.expiresAt);
+      if (!this.isValidSession(user)) {
+        this.clearPortalStorage(portal);
+        return null;
+      }
+      return user;
+    } catch {
+      this.clearPortalStorage(portal);
+      return null;
+    }
+  }
+
+  /** Vérifie si un portail spécifique a une session active et non expirée. */
+  isLoggedInForPortal(portal: ProfilType): boolean {
+    const user = this.getSessionForPortal(portal);
+    if (!user?.token || !user.expiresAt) return false;
+    if (!this.isValidJwt(user.token)) { this.clearPortalStorage(portal); return false; }
+    if (new Date(user.expiresAt) <= new Date()) { this.clearPortalStorage(portal); return false; }
+    return true;
+  }
+
+  private clearPortalStorage(portal: ProfilType): void {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.user(portal));
+      localStorage.removeItem(STORAGE_KEYS.token(portal));
+    } catch {}
   }
 
   // ── Privé — traitement login ───────────────────────────────────────────────
@@ -260,6 +309,7 @@ export class AuthService implements OnDestroy {
   }
 
   private persistSession(session: UserSession): void {
+    const portal = session.profilType ?? ProfilType.PAYLOAD;
     try {
       const payload = {
         ...session,
@@ -267,8 +317,9 @@ export class AuthService implements OnDestroy {
           ? session.expiresAt.toISOString()
           : session.expiresAt,
       };
-      localStorage.setItem(STORAGE_KEYS.USER,  JSON.stringify(payload));
-      localStorage.setItem(STORAGE_KEYS.TOKEN, session.token);
+      localStorage.setItem(STORAGE_KEYS.user(portal),  JSON.stringify(payload));
+      localStorage.setItem(STORAGE_KEYS.token(portal), session.token);
+      setLastActivePortal(portal);
     } catch (err) {
       console.error('❌ Erreur écriture localStorage :', err);
     }
@@ -280,33 +331,9 @@ export class AuthService implements OnDestroy {
   // ── Privé — stockage ───────────────────────────────────────────────────────
 
   public getUserFromStorage(): UserSession | null {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.USER);
-      if (!raw) return null;
-
-      const user: UserSession = JSON.parse(raw);
-
-      if (user.expiresAt) {
-        user.expiresAt = new Date(user.expiresAt);
-      }
-
-      if (!this.isValidSession(user)) {
-        this.clearStorageOnly();
-        return null;
-      }
-
-      return user;
-    } catch {
-      this.clearStorageOnly();
-      return null;
-    }
-  }
-
-  private clearStorageOnly(): void {
-    try {
-      localStorage.removeItem(STORAGE_KEYS.USER);
-      localStorage.removeItem(STORAGE_KEYS.TOKEN);
-    } catch { /* silencieux */ }
+    // Détermine le portail actif à partir de l'URL courante au chargement de la page
+    const portal = resolveActivePortal(window.location.pathname);
+    return this.getSessionForPortal(portal);
   }
 
   // ── Privé — headers ────────────────────────────────────────────────────────
@@ -319,7 +346,8 @@ export class AuthService implements OnDestroy {
   }
 
   private buildAuthHeaders(): HttpHeaders {
-    const token = localStorage.getItem(STORAGE_KEYS.TOKEN) ?? '';
+    const portal = this.currentUserValue?.profilType ?? resolveActivePortal(window.location.pathname);
+    const token  = localStorage.getItem(STORAGE_KEYS.token(portal)) ?? '';
     return this.buildHeaders().set('Authorization', token ? `Bearer ${token}` : '');
   }
 

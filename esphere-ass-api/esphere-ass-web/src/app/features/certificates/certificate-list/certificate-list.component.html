@@ -49,6 +49,17 @@
           <span class="badge badge-primary ml-2">{{ productions.length }}</span>
         </h3>
         <div class="card-tools d-flex align-items-center" style="gap:8px">
+          <!-- Filtre par état -->
+          <select class="form-control form-control-sm"
+                  style="width:160px"
+                  [(ngModel)]="stateFilter"
+                  (ngModelChange)="filterProductions()">
+            <option value="">{{ 'CERT_LIST.FILTER_ALL' | translate }}</option>
+            <option value="edited">{{ 'CERT_LIST.STATUS_EDITED' | translate }}</option>
+            <option value="suspended">{{ 'CERT_LIST.STATUS_SUSPENDED' | translate }}</option>
+            <option value="cancelled">{{ 'CERT_LIST.STATUS_CANCELLED' | translate }}</option>
+            <option value="terminated">{{ 'CERT_LIST.STATUS_TERMINATED' | translate }}</option>
+          </select>
           <!-- Barre de recherche -->
           <div class="input-group input-group-sm search-group">
             <input type="text"
@@ -144,11 +155,18 @@
                 </td>
 
                 <td>
-                  <!-- Pastilles pour chaque certificat -->
+                  <!-- Pastilles pour chaque certificat colorées par état -->
                   <span *ngFor="let cert of prod.data?.certificates"
                         class="cert-dot"
-                        [title]="cert.reference">
-                    <i class="fas fa-file-alt"></i>
+                        [title]="cert.reference + ' — ' + (cert.state?.label || cert.state?.name || cert.state)"
+                        [style.background]="getCertDotColor(cert)"
+                        [style.border-color]="getCertDotColor(cert)">
+                    <i class="fas"
+                       [class.fa-check]="isCertActive(cert)"
+                       [class.fa-pause]="isCertSuspended(cert)"
+                       [class.fa-times]="isCertCancelled(cert)"
+                       [class.fa-ban]="isCertTerminated(cert)">
+                    </i>
                   </span>
                   <span class="badge badge-info ml-1">
                     {{ prod.data?.quantity }}
@@ -378,16 +396,24 @@
                           <small>{{ cert.starts_at }} → {{ cert.ends_at }}</small>
                         </td>
                         <td>
-                          <span class="badge badge-success">{{ cert.state?.label || cert.state?.name || cert.state }}</span>
+                          <span class="badge"
+                            [class.badge-success]="(cert.state?.name || cert.state) === 'active' || (cert.state?.name || cert.state) === 'issued'"
+                            [class.badge-warning]="(cert.state?.name || cert.state) === 'suspended'"
+                            [class.badge-danger]="(cert.state?.name || cert.state) === 'cancelled'"
+                            [class.badge-dark]="(cert.state?.name || cert.state) === 'terminated'"
+                          >{{ cert.state?.label || cert.state?.name || cert.state }}</span>
                         </td>
                         <td>
                           <div class="btn-group btn-group-xs">
                             <!-- Imprimer -->
                             <button class="btn btn-xs btn-outline-info"
-                                    (click)="openPreview(selectedProduction)"
+                                    (click)="openPreview(selectedProduction, cert.reference)"
                                     [title]="'COMMON.PREVIEW' | translate">
                               <i class="fas fa-print"></i>
                             </button>
+                            <button *ngIf="cert.child_certificate" class="btn btn-xs btn-outline-primary"
+                                    (click)="openPreview(selectedProduction, cert.child_certificate.reference)"
+                                    title="Visualiser la Carte Rose">Carte Rose</button>
                             <!-- Télécharger PDF -->
                             <button class="btn btn-xs btn-outline-danger"
                                     (click)="downloadSingleCert(cert)"
@@ -450,6 +476,7 @@
 <!-- ══ COMPOSANT PRÉVISUALISATION / IMPRESSION ══════════════════ -->
 <app-certificate-preview
   [production]="previewProduction"
+  [initialReference]="previewReference"
   [visible]="showPreview"
   (closeEvent)="closePreview()">
 </app-certificate-preview>

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:replace="~{fragments/layout :: layout(titre='Utilisateurs', contenu=~{::section})}">
+<section>
+
+<div class="d-flex align-items-center gap-2 mb-4">
+    <h1 class="h3 fw-bold mb-0"><i class="bi bi-person-gear me-2"></i>Gestion des utilisateurs</h1>
+</div>
+
+<!-- ── Filtres ─────────────────────────────────────────────────── -->
+<form method="get" th:action="@{/webservice/dashboard/utilisateurs}" class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold mb-1">Recherche</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" name="recherche" class="form-control"
+                           placeholder="Login, nom ou prénom..."
+                           th:value="${recherche}">
+                </div>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label fw-semibold mb-1">Statut</label>
+                <select name="statut" class="form-select">
+                    <option value="">Tous</option>
+                    <option value="1"  th:selected="${statutSelectionne == '1'}">Actif</option>
+                    <option value="-1" th:selected="${statutSelectionne == '-1'}">Inactif</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold mb-1">Profil</label>
+                <select name="profil" class="form-select">
+                    <option value="">Tous les profils</option>
+                    <option value="super admin"   th:selected="${profilSelectionne == 'super admin'}">Super Admin</option>
+                    <option value="admin"        th:selected="${profilSelectionne == 'admin'}">Admin</option>
+                    <option value="prestataire"  th:selected="${profilSelectionne == 'prestataire'}">Prestataire</option>
+                    <option value="utilisateur"  th:selected="${profilSelectionne == 'utilisateur'}">Utilisateur</option>
+                    <option value="agent"        th:selected="${profilSelectionne == 'agent'}">Agent</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-fill">
+                    <i class="bi bi-funnel me-1"></i>Filtrer
+                </button>
+                <a th:href="@{/webservice/dashboard/utilisateurs}" class="btn btn-outline-secondary">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+</form>
+
+<!-- ── Résultats ───────────────────────────────────────────────── -->
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white border-0 pt-3 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">
+            <th:block th:if="${resultat != null}"
+                      th:text="${resultat.totalElements} + ' utilisateur(s) trouvé(s)'"></th:block>
+        </span>
+        <small class="text-muted" th:if="${resultat != null}"
+               th:text="|Page ${resultat.page + 1} / ${resultat.totalPages}|"></small>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="text-muted fw-normal" style="width:3rem">#</th>
+                        <th>Login</th>
+                        <th>Nom complet</th>
+                        <th>Profil</th>
+                        <th>Statut</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:if="${resultat == null or #lists.isEmpty(resultat.contenu)}">
+                        <td colspan="6" class="text-center text-muted py-4">Aucun utilisateur trouvé.</td>
+                    </tr>
+                    <tr th:each="u, iter : ${resultat?.contenu}"
+                        th:with="rowNum=${resultat.page * resultat.taille + iter.index + 1}">
+                        <td class="text-muted small" th:text="${rowNum}">-</td>
+                        <td class="fw-semibold" th:text="${u.login}">-</td>
+                        <td th:text="${u.nom} + ' ' + (${u.prenom} ?: '')">-</td>
+                        <td>
+                            <span th:text="${u.profilLibelle ?: u.profilCode ?: '—'}"
+                                  class="badge"
+                                  th:classappend="${u.profilCode == 'SUP_ADMIN'} ? 'bg-danger' :
+                                                  (${u.profilCode == 'ADMIN'} ? 'bg-warning text-dark' : 'bg-secondary')">
+                            </span>
+                        </td>
+                        <td>
+                            <span th:if="${u.statut == '1'}"
+                                  class="badge bg-success-subtle text-success border border-success-subtle">
+                                <i class="bi bi-check-circle me-1"></i>Actif
+                            </span>
+                            <span th:unless="${u.statut == '1'}"
+                                  class="badge bg-secondary-subtle text-secondary border">
+                                <i class="bi bi-x-circle me-1"></i>Inactif
+                            </span>
+                        </td>
+                        <td class="text-end"
+                            th:with="uid=${u.id}, ulogin=${u.login}">
+                            <button class="btn btn-outline-warning btn-sm"
+                                    th:if="${u.statut == '1'}"
+                                    th:data-uid="${uid}" th:data-login="${ulogin}"
+                                    onclick="demanderAction('desactiver', this.dataset.uid, this.dataset.login)"
+                                    title="Désactiver">
+                                <i class="bi bi-person-slash"></i>
+                            </button>
+                            <button class="btn btn-outline-success btn-sm"
+                                    th:unless="${u.statut == '1'}"
+                                    th:data-uid="${uid}" th:data-login="${ulogin}"
+                                    onclick="demanderAction('reactiver', this.dataset.uid, this.dataset.login)"
+                                    title="Réactiver">
+                                <i class="bi bi-person-check"></i>
+                            </button>
+                            <button class="btn btn-outline-primary btn-sm ms-1"
+                                    th:data-uid="${uid}" th:data-login="${ulogin}"
+                                    onclick="demanderAction('mdp', this.dataset.uid, this.dataset.login)"
+                                    title="Changer mot de passe">
+                                <i class="bi bi-key"></i>
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Pagination -->
+    <div class="card-footer bg-white border-0 d-flex justify-content-center py-3"
+         th:if="${resultat != null and resultat.totalPages > 1}">
+        <nav>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item" th:classappend="${resultat.page == 0} ? 'disabled'">
+                    <a class="page-link" th:href="@{/webservice/dashboard/utilisateurs(page=${resultat.page - 1},recherche=${recherche},statut=${statutSelectionne},profil=${profilSelectionne})}">
+                        <i class="bi bi-chevron-left"></i>
+                    </a>
+                </li>
+                <li class="page-item disabled">
+                    <span class="page-link" th:text="|${resultat.page + 1} / ${resultat.totalPages}|"></span>
+                </li>
+                <li class="page-item" th:classappend="${resultat.dernierePage} ? 'disabled'">
+                    <a class="page-link" th:href="@{/webservice/dashboard/utilisateurs(page=${resultat.page + 1},recherche=${recherche},statut=${statutSelectionne},profil=${profilSelectionne})}">
+                        <i class="bi bi-chevron-right"></i>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+    </div>
+</div>
+
+<!-- ══ Modale d'action ══════════════════════════════════════════════ -->
+<div class="modal fade" id="modalAction" tabindex="-1" data-bs-backdrop="static" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-0">
+                <h5 class="modal-title fw-bold" id="modalTitre">Confirmer l'action</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="annuler()"></button>
+            </div>
+            <div class="modal-body">
+                <div id="actionAlerte" class="alert d-none mb-3"></div>
+
+                <div class="alert alert-light border mb-3">
+                    <div class="small text-muted">Utilisateur concerné</div>
+                    <div class="fw-semibold" id="loginCible">-</div>
+                </div>
+
+                <!-- Nouveau mot de passe (uniquement pour mdp) -->
+                <div class="mb-3 d-none" id="champNouveauMdpDiv">
+                    <label class="form-label fw-semibold">Nouveau mot de passe <span class="text-danger">*</span></label>
+                    <input type="password" id="champNouveauMdp" class="form-control"
+                           placeholder="Minimum 4 caractères">
+                    <div class="form-text">Le mot de passe sera hashé avec l'algorithme ESPHERE.</div>
+                </div>
+
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">Votre login admin <span class="text-danger">*</span></label>
+                    <input type="text" id="authLogin" class="form-control" autocomplete="off">
+                </div>
+                <div class="mb-0">
+                    <label class="form-label fw-semibold">Votre mot de passe <span class="text-danger">*</span></label>
+                    <input type="password" id="authMdp" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" onclick="annuler()">Annuler</button>
+                <button type="button" class="btn btn-primary" id="btnConfirmer" onclick="confirmerAction()">
+                    <i class="bi bi-check-circle me-1"></i>Confirmer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script th:inline="none">
+var actionEnCours = null;
+var idCible = null;
+var modal = null;
+
+function demanderAction(type, id, login) {
+    actionEnCours = type;
+    idCible = id;
+
+    var titres = {
+        desactiver: 'Désactiver l\'utilisateur',
+        reactiver:  'Réactiver l\'utilisateur',
+        mdp:        'Changer le mot de passe'
+    };
+    document.getElementById('modalTitre').textContent = titres[type];
+    document.getElementById('loginCible').textContent = login;
+    document.getElementById('actionAlerte').className = 'alert d-none mb-3';
+    document.getElementById('authLogin').value = '';
+    document.getElementById('authMdp').value = '';
+    document.getElementById('champNouveauMdp').value = '';
+    document.getElementById('champNouveauMdpDiv').classList.toggle('d-none', type !== 'mdp');
+    document.getElementById('btnConfirmer').disabled = false;
+    document.getElementById('btnConfirmer').textContent = 'Confirmer';
+    document.getElementById('btnConfirmer').onclick = confirmerAction;
+
+    modal = new bootstrap.Modal(document.getElementById('modalAction'));
+    modal.show();
+}
+
+function annuler() { actionEnCours = null; idCible = null; }
+
+function confirmerAction() {
+    var login = document.getElementById('authLogin').value.trim();
+    var mdp   = document.getElementById('authMdp').value;
+    if (!login || !mdp) { afficherAlerte('danger', 'Login et mot de passe obligatoires.'); return; }
+
+    var endpoints = {
+        desactiver: '/webservice/dashboard/utilisateurs/desactiver',
+        reactiver:  '/webservice/dashboard/utilisateurs/reactiver',
+        mdp:        '/webservice/dashboard/utilisateurs/changer-mdp'
+    };
+
+    var body = new URLSearchParams();
+    body.append('id', idCible);
+    body.append('login', login);
+    body.append('motDePasse', mdp);
+    if (actionEnCours === 'mdp') {
+        var nouveauMdp = document.getElementById('champNouveauMdp').value;
+        if (!nouveauMdp || nouveauMdp.length < 4) {
+            afficherAlerte('danger', 'Nouveau mot de passe trop court (4 caractères min).');
+            return;
+        }
+        body.append('nouveauMdp', nouveauMdp);
+    }
+
+    document.getElementById('btnConfirmer').disabled = true;
+
+    fetch(endpoints[actionEnCours], { method: 'POST', body: body })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.ok) {
+                afficherAlerte('success', '<i class="bi bi-check-circle me-2"></i>' + data.message);
+                document.getElementById('btnConfirmer').textContent = 'Fermer';
+                document.getElementById('btnConfirmer').onclick = function() {
+                    modal.hide();
+                    window.location.reload();
+                };
+                document.getElementById('btnConfirmer').disabled = false;
+            } else {
+                afficherAlerte('danger', '<i class="bi bi-x-circle me-2"></i>' + data.message);
+                document.getElementById('btnConfirmer').disabled = false;
+            }
+        })
+        .catch(function() {
+            afficherAlerte('danger', 'Erreur réseau.');
+            document.getElementById('btnConfirmer').disabled = false;
+        });
+}
+
+function afficherAlerte(type, html) {
+    var el = document.getElementById('actionAlerte');
+    el.className = 'alert alert-' + type + ' mb-3';
+    el.innerHTML = html;
+}
+</script>
+
+</section>
+</th:block>
+</body>
+</html>

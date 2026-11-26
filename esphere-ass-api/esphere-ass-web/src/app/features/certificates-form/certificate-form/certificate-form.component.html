@@ -110,11 +110,58 @@
       <i class="fas fa-check-circle mr-2"></i>
       <strong>{{ successResponse.message }}</strong>
       — {{ successResponse.data?.certificates?.length }} certificat(s) édité(s).
-      <a [href]="successResponse.data?.download_link" target="_blank" class="btn btn-success btn-sm ml-2">
-        <i class="fas fa-download mr-1"></i>Télécharger tout
-      </a>
+      <button type="button" class="btn btn-info btn-sm ml-2" (click)="openSuccessPreview()">
+        <i class="fas fa-print mr-1"></i>Aperçu &amp; Imprimer
+      </button>
+      <button type="button" class="btn btn-success btn-sm ml-2"
+              (click)="downloadSuccessCertificates()"
+              [disabled]="downloadingProdRef === successResponse.data?.reference">
+        <span *ngIf="downloadingProdRef === successResponse.data?.reference"
+              class="spinner-border spinner-border-sm mr-1"></span>
+        <i *ngIf="downloadingProdRef !== successResponse.data?.reference" class="fas fa-download mr-1"></i>
+        Télécharger tout
+      </button>
       <button type="button" class="close" (click)="successResponse=null"><span>&times;</span></button>
     </div>
+
+    <!-- ══ APERÇU / IMPRESSION — depuis l'écran de succès ═══ -->
+    <app-certificate-preview
+      [production]="successResponse"
+      [visible]="showPreview"
+      (closeEvent)="closeSuccessPreview()">
+    </app-certificate-preview>
+    <!-- ══ ALERTE PRIME RC = 0 ══════════════════════════════ -->
+    <div *ngIf="primeRcZero" class="alert alert-warning alert-dismissible fade show mx-3 mt-2" role="alert">
+      <i class="fas fa-exclamation-triangle mr-2"></i>
+      {{ 'CERT_FORM.PRIME_RC_ZERO' | translate }}
+      <button type="button" class="close" (click)="dismissPrimeRcWarning()"><span>&times;</span></button>
+    </div>
+
+    <!-- ══ ALERTE CONDUCTEUR FLOTTE INCOMPLET ════════════════ -->
+    <div *ngIf="fleetDriverError" class="alert alert-danger alert-dismissible fade show mx-3 mt-2" role="alert">
+      <i class="fas fa-id-card mr-2"></i>{{ fleetDriverError }}
+      <button type="button" class="close" (click)="dismissFleetDriverError()"><span>&times;</span></button>
+    </div>
+
+    <!-- ══ DIALOG ZONE INVALIDE ══════════════════════════════ -->
+    <div class="police-dialog-overlay" *ngIf="showZoneDialog" (click)="closeZoneDialog()"></div>
+    <div class="police-dialog" *ngIf="showZoneDialog">
+      <div class="police-dialog-icon">
+        <div class="icon-circle icon-circle-danger">
+          <i class="fas fa-map-marker-alt fa-2x text-white"></i>
+        </div>
+      </div>
+      <h5 class="police-dialog-title">{{ 'CERT_FORM.ZONE_INVALID_TITLE' | translate }}</h5>
+      <p class="police-dialog-msg">
+        {{ 'CERT_FORM.ZONE_INVALID_MSG' | translate : { zone: invalidZone } }}
+      </p>
+      <div class="police-dialog-actions">
+        <button type="button" class="btn btn-danger" (click)="closeZoneDialog()">
+          <i class="fas fa-times mr-1"></i> {{ 'CERT_FORM.ZONE_INVALID_CLOSE' | translate }}
+        </button>
+      </div>
+    </div>
+
     <!-- ══ DIALOG POLICE INTROUVABLE ════════════════════════ -->
     <div class="police-dialog-overlay" *ngIf="showPoliceDialog" (click)="closePoliceDialog()"></div>
     <div class="police-dialog" *ngIf="showPoliceDialog">
@@ -159,9 +206,7 @@
           <div>
             <h5 class="mb-0">Confirmation avant soumission</h5>
             <small class="text-muted">
-              {{ viewMode === 'fleet'
-              ? selectedCount + ' certificat(s) à émettre — vérifiez les données ci-dessous'
-              : 'Vérifiez les informations avant de valider' }}
+              {{ 'CERT_FORM.TRAILER_RC.CONFIRM_COUNT' | translate:{ count: preparedCertificateCount } }}
             </small>
           </div>
         </div>
@@ -425,7 +470,7 @@
                         <i class="fas fa-times-circle mr-1"></i>{{ 'CERT_FORM.POLICE_NOT_FOUND' | translate }}
                       </small>
                       <small class="text-warning" *ngIf="policeStatus === 'error'">
-                        <i class="fas fa-exclamation-triangle mr-1"></i>{{ 'CERT_FORM.POLICE_ERROR' | translate }}
+                        <i class="fas fa-exclamation-triangle mr-1"></i>{{ policeSearchError || ('CERT_FORM.POLICE_ERROR' | translate) }}
                       </small>
                     </div>
                     <div class="prefill-banner" *ngIf="policeStatus === 'found' && viewMode === 'form'">
@@ -449,8 +494,8 @@
                       [class.is-invalid]="isInvalid('certificate_variant_code')">
                       <option value="">-- Choisir --</option>
                       <option value="auto">🔵 Auto</option>
-                      <option value="jaune">🟡 Jaune</option>
-                      <option value="verte">🟢 Verte</option>
+                      <option value="moto">🟡 MOTO</option>
+                    
                     </select>
                     <div class="invalid-feedback">Obligatoire</div>
                   </div>
@@ -486,10 +531,33 @@
                         <i class="fas fa-coins mr-1 text-primary"></i>
                         {{ 'CERT_FORM.RC' | translate }} <span class="text-danger">*</span>
                       </label>
-                      <input type="number" class="form-control form-control-rounded" placeholder="63784"
+                      <input type="number" class="form-control form-control-rounded" placeholder="0"
                         formControlName="rc" [class.is-invalid]="isInvalid('rc')">
                       <div class="invalid-feedback">{{ getFieldError('rc') || 'Obligatoire' }}</div>
                     </div>
+                  </div>
+                  <div class="col-12">
+                    <details class="border rounded p-3 mb-2" open>
+                      <summary class="text-primary font-weight-bold">{{ 'CERT_FORM.FINANCE.TITLE' | translate }}</summary>
+                      <div class="row mt-3">
+                        <div class="col-md-4" *ngFor="let field of financialFields">
+                          <div class="form-group">
+                            <label [attr.for]="'finance-' + field.key">{{ field.label | translate }}</label>
+                            <input [id]="'finance-' + field.key" type="number" step="1"
+                              class="form-control form-control-rounded" [formControlName]="field.key"
+                              [readOnly]="policeStatus === 'found' || !canEdit" [placeholder]="'CERT_FORM.FINANCE.NOT_PROVIDED' | translate">
+                          </div>
+                        </div>
+                        <div class="col-md-4">
+                          <div class="form-group">
+                            <label for="finance-code-exoneration">{{ 'CERT_FORM.FINANCE.EXEMPTION_CODE' | translate }}</label>
+                            <input id="finance-code-exoneration" type="text" class="form-control form-control-rounded"
+                              formControlName="code_exoneration" [readOnly]="policeStatus === 'found' || !canEdit"
+                              [placeholder]="'CERT_FORM.FINANCE.NOT_PROVIDED' | translate">
+                          </div>
+                        </div>
+                      </div>
+                    </details>
                   </div>
                 </ng-container>
 
@@ -515,7 +583,7 @@
                     <select class="form-control form-control-rounded" [(ngModel)]="fleetVariantCode"
                       [ngModelOptions]="{standalone: true}">
                       <option value="auto">🔵 Auto</option>
-                      <option value="jaune">🟡 Jaune</option>
+                      <option value="moto">🟡 MOTO</option>
                       <option value="verte">🟢 Verte</option>
                     </select>
                   </div>
@@ -671,8 +739,8 @@
                                         [(ngModel)]="foundProductions[i].certificate_variant_code"
                                         [ngModelOptions]="{standalone: true}">
                                         <option value="auto">🔵 Auto</option>
-                                        <option value="jaune">🟡 Jaune</option>
-                                        <option value="verte">🟢 Verte</option>
+                                        <option value="moto">🟡 MOTO</option>
+                                      
                                       </select>
                                     </div>
                                   </div>
@@ -697,6 +765,22 @@
                                       <input type="date" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].ends_at" [ngModelOptions]="{standalone: true}">
                                     </div>
+                                  </div>
+
+                                  <div class="col-12 mb-3">
+                                    <details class="border rounded p-2" open>
+                                      <summary class="text-primary font-weight-bold">{{ 'CERT_FORM.FINANCE.TITLE' | translate }}</summary>
+                                      <dl class="row mt-3 mb-0">
+                                        <div class="col-md-3 mb-2" *ngFor="let field of financialFields">
+                                          <dt class="small">{{ field.label | translate }}</dt>
+                                          <dd class="mb-0">{{ foundProductions[i][field.key] ?? ('CERT_FORM.FINANCE.NOT_PROVIDED' | translate) }}</dd>
+                                        </div>
+                                        <div class="col-md-3 mb-2">
+                                          <dt class="small">{{ 'CERT_FORM.FINANCE.EXEMPTION_CODE' | translate }}</dt>
+                                          <dd class="mb-0">{{ foundProductions[i].code_exoneration ?? ('CERT_FORM.FINANCE.NOT_PROVIDED' | translate) }}</dd>
+                                        </div>
+                                      </dl>
+                                    </details>
                                   </div>
 
                                   <!-- Section Client -->
@@ -784,6 +868,15 @@
                                         [ngModelOptions]="{standalone: true}">
                                     </div>
                                   </div>
+                                  <div class="col-md-3">
+                                    <div class="form-group form-group-sm">
+                                      <label class="small">{{ 'CERT_FORM.INSURED_PROFESSION' | translate }}</label>
+                                      <input type="text" class="form-control form-control-sm" readonly
+                                        [value]="getProfessionLabel(foundProductions[i].insured_profession)">
+                                      <input type="hidden" [(ngModel)]="foundProductions[i].insured_profession"
+                                        [ngModelOptions]="{standalone: true}">
+                                    </div>
+                                  </div>
 
                                   <!-- Section Véhicule -->
                                   <div class="col-12">
@@ -818,7 +911,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].vehicle_brand"
                                         [(ngModel)]="foundProductions[i].vehicle_brand"
-                                        [ngModelOptions]="{standalone: true}" placeholder="TOYOTA">
+                                        [ngModelOptions]="{standalone: true}" placeholder="">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -828,24 +921,18 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].vehicle_model"
                                         [(ngModel)]="foundProductions[i].vehicle_model"
-                                        [ngModelOptions]="{standalone: true}" placeholder="COROLLA">
+                                        [ngModelOptions]="{standalone: true}" placeholder="">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
                                       <label class="small">Catégorie <span class="text-danger">*</span></label>
-                                      <select class="form-control form-control-sm"
+                                      <input type="text" class="form-control form-control-sm" readonly
                                         [class.is-invalid]="!foundProductions[i].vehicle_category"
-                                        [(ngModel)]="foundProductions[i].vehicle_category"
+                                        [value]="getCategoryLabel(foundProductions[i].vehicle_category)">
+                                      <input type="hidden" [(ngModel)]="foundProductions[i].vehicle_category"
                                         [ngModelOptions]="{standalone: true}">
-                                        <option value="">-- Choisir --</option>
-                                        <option value="01">01 - Véhicule léger</option>
-                                        <option value="02">02 - Utilitaire</option>
-                                        <option value="03">03 - Poids lourd</option>
-                                        <option value="04">04 - Moto</option>
-                                        <option value="05">05 - Engin spécial</option>
-                                      </select>
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -896,51 +983,207 @@
                                       <label class="small">Poids autorisé (kg)</label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].vehicle_gross_weight"
-                                        [ngModelOptions]="{standalone: true}" placeholder="3500">
+                                        [ngModelOptions]="{standalone: true}" placeholder="0">
                                     </div>
+                                  </div>
+                                  <div class="col-md-3">
+                                    <div class="form-group form-group-sm">
+                                      <label class="small">{{ 'CERT_FORM.DISPLACEMENT' | translate }}
+                                        <span class="text-danger" *ngIf="requiresDisplacement(foundProductions[i].vehicle_category)">*</span>
+                                      </label>
+                                      <input type="number" class="form-control form-control-sm"
+                                        [(ngModel)]="foundProductions[i].vehicle_displacement"
+                                        [ngModelOptions]="{standalone: true}" placeholder="0"
+                                        [class.is-invalid]="isDisplacementMissing(foundProductions[i])">
+                                      <div class="invalid-feedback">{{ 'CERT_FORM.DISPLACEMENT_REQUIRED' | translate }}</div>
+                                    </div>
+                                  </div>
+                                  <div class="col-md-3">
+                                    <div class="form-group form-group-sm">
+                                      <label class="small">{{ 'CERT_FORM.PAYLOAD_CAPACITY' | translate }}
+                                        <span class="text-danger"
+                                          *ngIf="+foundProductions[i].vehicle_gross_weight > 3500">*</span>
+                                      </label>
+                                      <input type="number" class="form-control form-control-sm"
+                                        [class.is-invalid]="+foundProductions[i].vehicle_gross_weight > 3500 && !foundProductions[i].payload_capacity"
+                                        [(ngModel)]="foundProductions[i].payload_capacity"
+                                        [ngModelOptions]="{standalone: true}" placeholder="0">
+                                      <div class="invalid-feedback" style="font-size:10px">
+                                        {{ 'CERT_FORM.PAYLOAD_CAPACITY_REQUIRED' | translate }}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <!-- Booléens véhicule (flotte) -->
+                                  <div class="col-12">
+                                    <div class="row mt-1 mb-1" style="gap:4px 0">
+                                      <div class="col-auto">
+                                        <div class="custom-control custom-switch custom-switch-sm">
+                                          <input type="checkbox" class="custom-control-input"
+                                            [id]="'civilLiability_' + i"
+                                            [(ngModel)]="foundProductions[i].civil_liability"
+                                            [ngModelOptions]="{standalone: true}">
+                                          <label class="custom-control-label small" [for]="'civilLiability_' + i">
+                                            {{ 'CERT_FORM.CIVIL_LIABILITY' | translate }}
+                                          </label>
+                                        </div>
+                                      </div>
+                                      <div class="col-auto">
+                                        <div class="custom-control custom-switch custom-switch-sm">
+                                          <input type="checkbox" class="custom-control-input"
+                                            [id]="'dualControl_' + i"
+                                            [(ngModel)]="foundProductions[i].vehicle_dual_control"
+                                            [ngModelOptions]="{standalone: true}">
+                                          <label class="custom-control-label small" [for]="'dualControl_' + i">
+                                            {{ 'CERT_FORM.VEHICLE_DUAL_CONTROL' | translate }}
+                                          </label>
+                                        </div>
+                                      </div>
+                                      <div class="col-auto">
+                                        <div class="custom-control custom-switch custom-switch-sm">
+                                          <input type="checkbox" class="custom-control-input"
+                                            [id]="'isUtility_' + i"
+                                            [(ngModel)]="foundProductions[i].vehicle_is_utility"
+                                            [ngModelOptions]="{standalone: true}">
+                                          <label class="custom-control-label small" [for]="'isUtility_' + i">
+                                            {{ 'CERT_FORM.VEHICLE_IS_UTILITY' | translate }}
+                                          </label>
+                                        </div>
+                                      </div>
+                                      <div class="col-auto">
+                                        <div class="custom-control custom-switch custom-switch-sm">
+                                          <input type="checkbox" class="custom-control-input"
+                                            [id]="'engineType_' + i"
+                                            [(ngModel)]="foundProductions[i].vehicle_engine_type"
+                                            [ngModelOptions]="{standalone: true}">
+                                          <label class="custom-control-label small" [for]="'engineType_' + i">
+                                            {{ 'CERT_FORM.VEHICLE_ENGINE_TYPE' | translate }}
+                                          </label>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="col-12">
+                                    <fieldset [disabled]="!canEdit" class="border rounded p-2 mb-2">
+                                      <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" [id]="'fleet-has-trailer-' + i"
+                                          [ngModel]="foundProductions[i].vehicle_has_trailer" (ngModelChange)="onFleetTrailerChange(i, $event)" [ngModelOptions]="{standalone: true}"
+                                          [disabled]="!canEdit">
+                                        <label class="custom-control-label" [for]="'fleet-has-trailer-' + i">{{ 'CERT_FORM.HAS_TRAILER' | translate }}</label>
+                                      </div>
+                                      <div *ngIf="foundProductions[i].vehicle_has_trailer" class="mt-2" data-testid="trailer-details-fleet">
+                                        <h6>{{ 'CERT_FORM.TRAILER.TITLE' | translate }}</h6>
+                        <div class="mb-3">
+                          <button type="button" class="btn btn-outline-info btn-sm mb-2" (click)="refreshTrailerRc()" [disabled]="calculatingTrailerRc">
+                            {{ 'CERT_FORM.TRAILER_RC.CALCULATE' | translate }}
+                          </button>
+                          <div class="row" *ngIf="getTrailerRcQuote(i) as quote" data-testid="trailer-rc-quote">
+                            <div class="col-12 text-muted mb-2" *ngIf="quote.covered_days != null">{{ 'CERT_FORM.TRAILER_RC.BASIS' | translate:{ tariff: quote.annual_tariff, days: quote.covered_days, yearDays: quote.annual_days } }}</div>
+                            <div class="col-md-4"><strong>{{ 'CERT_FORM.TRAILER_RC.TOTAL' | translate }}</strong><div>{{ quote.rc_total | number:'1.0-0' }} FCFA</div></div>
+                            <div class="col-md-4"><strong>{{ 'CERT_FORM.TRAILER_RC.TRACTOR' | translate }}</strong><div>{{ quote.rc_without_trailer | number:'1.0-0' }} FCFA</div></div>
+                            <div class="col-md-4" [class.text-danger]="quote.rc_trailer <= 0"><strong>{{ 'CERT_FORM.TRAILER_RC.TRAILER' | translate }}</strong><div>{{ quote.rc_trailer | number:'1.0-0' }} FCFA</div></div>
+                          </div>
+                        </div>
+
+                                        <div class="row">
+                                          <div class="col-md-4" *ngFor="let field of trailerFields">
+                                            <div class="form-group form-group-sm">
+                                              <label class="small" [for]="'trailer-fleet-' + i + '-' + field.key">{{ field.label | translate }}</label>
+                                              <select *ngIf="field.type === 'select'; else fleetTrailerInput" class="form-control form-control-sm"
+                                                [id]="'trailer-fleet-' + i + '-' + field.key"
+                                                [(ngModel)]="foundProductions[i][field.key]" [ngModelOptions]="{standalone: true}" [disabled]="!canEdit">
+                                                <option [ngValue]="null">{{ 'CERT_FORM.TRAILER.NOT_PROVIDED' | translate }}</option>
+                                                <option value="GV08">{{ 'CERT_FORM.TRAILER.TRAILER' | translate }}</option>
+                                                <option value="GV10">{{ 'CERT_FORM.TRAILER.SEMI_TRAILER' | translate }}</option>
+                                              </select>
+                                              <ng-template #fleetTrailerInput>
+                                                <input class="form-control form-control-sm" [id]="'trailer-fleet-' + i + '-' + field.key"
+                                                  [type]="field.type" [(ngModel)]="foundProductions[i][field.key]"
+                                                  [ngModelOptions]="{standalone: true}" [disabled]="!canEdit"
+                                                  [attr.min]="field.type === 'number' ? 0 : null"
+                                                  [placeholder]="'CERT_FORM.TRAILER.NOT_PROVIDED' | translate">
+                                              </ng-template>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </fieldset>
                                   </div>
 
                                   <!-- Section Conducteur -->
                                   <div class="col-12">
                                     <p class="fleet-section-title">
-                                      <i class="fas fa-id-card mr-1 text-success"></i>Conducteur
+                                      <i class="fas fa-id-card mr-1 text-success"></i>
+                                      {{ 'CERT_FORM.DRIVER' | translate }}
+                                      <span *ngIf="foundProductions[i].customer_type === 'TSPP'"
+                                            class="badge badge-warning ml-2" style="font-size:10px">
+                                        <i class="fas fa-exclamation-triangle mr-1"></i>{{ 'CERT_FORM.REQUIRED' | translate }}
+                                      </span>
+                                      <span *ngIf="foundProductions[i].customer_type !== 'TSPP'"
+                                            class="badge badge-info ml-2" style="font-size:10px">
+                                        {{ 'CERT_FORM.DRIVER_OPTIONAL_BANNER' | translate }}
+                                      </span>
                                     </p>
+                                    <!-- Alerte conducteur incomplet pour TSPP -->
+                                    <div *ngIf="foundProductions[i].customer_type === 'TSPP' &&
+                                                (!foundProductions[i].driver_name || !foundProductions[i].driver_permis ||
+                                                 !foundProductions[i].driver_permis_categorie || !foundProductions[i].driver_birthdate)"
+                                         class="alert alert-warning py-1 mb-2" style="font-size:12px">
+                                      <i class="fas fa-exclamation-triangle mr-1"></i>
+                                      {{ 'CERT_FORM.DRIVER_FLEET_MISSING' | translate }}
+                                    </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
-                                      <label class="small">Nom du conducteur</label>
+                                      <label class="small">
+                                        {{ 'CERT_FORM.DRIVER_NAME' | translate }}
+                                        <span *ngIf="foundProductions[i].customer_type === 'TSPP'" class="text-danger">*</span>
+                                      </label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_name"
-                                        [ngModelOptions]="{standalone: true}" placeholder="Paul Kamga">
+                                        [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_name"
+                                        [ngModelOptions]="{standalone: true}" placeholder="">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
-                                      <label class="small">N° permis</label>
+                                      <label class="small">
+                                        {{ 'CERT_FORM.DRIVER_LICENSE' | translate }}
+                                        <span *ngIf="foundProductions[i].customer_type === 'TSPP'" class="text-danger">*</span>
+                                      </label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_permis"
-                                        [ngModelOptions]="{standalone: true}" placeholder="B450245">
+                                        [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_permis"
+                                        [ngModelOptions]="{standalone: true}" placeholder="">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
-                                      <label class="small">Catégorie permis</label>
+                                      <label class="small">
+                                        {{ 'CERT_FORM.DRIVER_LICENSE_CAT' | translate }}
+                                        <span *ngIf="foundProductions[i].customer_type === 'TSPP'" class="text-danger">*</span>
+                                      </label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_permis_categorie"
+                                        [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_permis_categorie"
                                         [ngModelOptions]="{standalone: true}" placeholder="A, B, C...">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
-                                      <label class="small">Date de naissance</label>
+                                      <label class="small">
+                                        {{ 'CERT_FORM.DRIVER_BIRTHDATE' | translate }}
+                                        <span *ngIf="foundProductions[i].customer_type === 'TSPP'" class="text-danger">*</span>
+                                      </label>
                                       <input type="date" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_birthdate"
+                                        [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_birthdate"
                                         [ngModelOptions]="{standalone: true}">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
-                                      <label class="small">Date obtention permis</label>
+                                      <label class="small">{{ 'CERT_FORM.DRIVER_LICENSE_DATE' | translate }}</label>
                                       <input type="date" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_licence_issued_at"
                                         [ngModelOptions]="{standalone: true}">
@@ -1017,9 +1260,11 @@
                   </div>
                   <div class="col-md-6">
                     <div class="form-group">
-                      <label>{{ 'CERT_FORM.TAXPAYER' | translate }}</label>
+                      <label>{{ 'CERT_FORM.TAXPAYER' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" [placeholder]="'CERT_FORM.TAXPAYER' | translate"
-                        formControlName="taxpayer_number">
+                        formControlName="taxpayer_number"
+                        [class.is-invalid]="isInvalid('taxpayer_number')">
+                      <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
                   <div class="col-md-6">
@@ -1060,6 +1305,15 @@
                         ? ('COMMON.EMAIL_INVALID' | translate)
                         : ('CERT_FORM.REQUIRED' | translate) }}
                       </div>
+                    </div>
+                  </div>
+                  <div class="col-md-6">
+                    <div class="form-group">
+                      <label>{{ 'CERT_FORM.INSURED_PROFESSION' | translate }}</label>
+                      <input type="text" class="form-control form-control-rounded" readonly
+                        [value]="productionForm.get('insured_profession_label')?.value || getProfessionLabel(productionForm.get('insured_profession')?.value)">
+                      <input type="hidden" formControlName="insured_profession">
+                      <input type="hidden" formControlName="insured_profession_label">
                     </div>
                   </div>
                 </div>
@@ -1116,7 +1370,7 @@
                   <div class="col-md-4">
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.GROSS_WEIGHT' | translate }} <span class="text-danger">*</span></label>
-                      <input type="text" class="form-control form-control-rounded" placeholder="3500"
+                      <input type="text" class="form-control form-control-rounded" placeholder="0"
                         formControlName="vehicle_gross_weight" [class.is-invalid]="isInvalid('vehicle_gross_weight')">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
@@ -1124,15 +1378,10 @@
                   <div class="col-md-4">
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.CATEGORY' | translate }} <span class="text-danger">*</span></label>
-                      <select class="form-control form-control-rounded" formControlName="vehicle_category"
-                        [class.is-invalid]="isInvalid('vehicle_category')">
-                        <option value="">-- Choisir --</option>
-                        <option value="01">01 - Véhicule léger</option>
-                        <option value="02">02 - Utilitaire</option>
-                        <option value="03">03 - Poids lourd</option>
-                        <option value="04">04 - Moto</option>
-                        <option value="05">05 - Engin spécial</option>
-                      </select>
+                      <input type="text" class="form-control form-control-rounded" readonly
+                        [class.is-invalid]="isInvalid('vehicle_category')"
+                        [value]="getCategoryLabel(productionForm.get('vehicle_category')?.value)">
+                      <input type="hidden" formControlName="vehicle_category">
                       <div class="invalid-feedback">{{ getFieldError('vehicle_category') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1172,6 +1421,71 @@
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
+                  <!-- Cylindrée + Charge utile -->
+                  <div class="col-md-4">
+                    <div class="form-group">
+                      <label>{{ 'CERT_FORM.DISPLACEMENT' | translate }}
+                        <span class="text-danger" *ngIf="requiresDisplacement(productionForm.get('vehicle_category')?.value)">*</span>
+                      </label>
+                      <input type="number" class="form-control form-control-rounded" placeholder="0"
+                        formControlName="vehicle_displacement"
+                        [class.is-invalid]="isInvalid('vehicle_displacement')">
+                      <div class="invalid-feedback">{{ getFieldError('vehicle_displacement') || ('CERT_FORM.DISPLACEMENT_REQUIRED' | translate) }}</div>
+                    </div>
+                  </div>
+                  <div class="col-md-4">
+                    <div class="form-group">
+                      <label>{{ 'CERT_FORM.PAYLOAD_CAPACITY' | translate }}
+                        <span class="text-danger"
+                          *ngIf="+(productionForm.get('vehicle_gross_weight')?.value ?? 0) > 3500">*</span>
+                      </label>
+                      <input type="number" class="form-control form-control-rounded" placeholder="0"
+                        formControlName="payload_capacity"
+                        [class.is-invalid]="isInvalid('payload_capacity')">
+                      <div class="invalid-feedback">{{ 'CERT_FORM.PAYLOAD_CAPACITY_REQUIRED' | translate }}</div>
+                    </div>
+                  </div>
+                  <!-- Booléens véhicule -->
+                  <div class="col-12">
+                    <div class="row mt-1 mb-2">
+                      <div class="col-auto">
+                        <div class="custom-control custom-switch">
+                          <input type="checkbox" class="custom-control-input" id="civilLiability"
+                            formControlName="civil_liability">
+                          <label class="custom-control-label" for="civilLiability">
+                            {{ 'CERT_FORM.CIVIL_LIABILITY' | translate }}
+                          </label>
+                        </div>
+                      </div>
+                      <div class="col-auto">
+                        <div class="custom-control custom-switch">
+                          <input type="checkbox" class="custom-control-input" id="dualControl"
+                            formControlName="vehicle_dual_control">
+                          <label class="custom-control-label" for="dualControl">
+                            {{ 'CERT_FORM.VEHICLE_DUAL_CONTROL' | translate }}
+                          </label>
+                        </div>
+                      </div>
+                      <div class="col-auto">
+                        <div class="custom-control custom-switch">
+                          <input type="checkbox" class="custom-control-input" id="isUtility"
+                            formControlName="vehicle_is_utility">
+                          <label class="custom-control-label" for="isUtility">
+                            {{ 'CERT_FORM.VEHICLE_IS_UTILITY' | translate }}
+                          </label>
+                        </div>
+                      </div>
+                      <div class="col-auto">
+                        <div class="custom-control custom-switch">
+                          <input type="checkbox" class="custom-control-input" id="engineType"
+                            formControlName="vehicle_engine_type">
+                          <label class="custom-control-label" for="engineType">
+                            {{ 'CERT_FORM.VEHICLE_ENGINE_TYPE' | translate }}
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                   <!-- Remorque — optionnel -->
                   <div class="col-12">
                     <div class="custom-control custom-switch mb-2">
@@ -1182,12 +1496,45 @@
                       </label>
                     </div>
                   </div>
-                  <div class="col-md-6" *ngIf="productionForm.get('vehicle_has_trailer')?.value">
-                    <div class="form-group">
-                      <label>{{ 'CERT_FORM.TRAILER_PLATE' | translate }} <span class="text-danger">*</span></label>
-                      <input type="text" class="form-control form-control-rounded" placeholder="LT-9999-RQ"
-                        formControlName="trailer_licence_plate" [class.is-invalid]="isInvalid('trailer_licence_plate')">
-                      <div class="invalid-feedback">{{ getFieldError('trailer_licence_plate') || ('CERT_FORM.REQUIRED' | translate) }}</div>
+                  <div class="col-12" *ngIf="productionForm.get('vehicle_has_trailer')?.value" data-testid="trailer-details-single">
+                    <div class="card card-outline card-info mt-2 mb-2">
+                      <div class="card-header py-2"><h6 class="mb-0">{{ 'CERT_FORM.TRAILER.TITLE' | translate }}</h6></div>
+                        <div class="mb-3">
+                          <button type="button" class="btn btn-outline-info btn-sm mb-2" (click)="refreshTrailerRc()" [disabled]="calculatingTrailerRc">
+                            {{ 'CERT_FORM.TRAILER_RC.CALCULATE' | translate }}
+                          </button>
+                          <div class="row" *ngIf="getTrailerRcQuote(-1) as quote" data-testid="trailer-rc-quote">
+                            <div class="col-12 text-muted mb-2" *ngIf="quote.covered_days != null">{{ 'CERT_FORM.TRAILER_RC.BASIS' | translate:{ tariff: quote.annual_tariff, days: quote.covered_days, yearDays: quote.annual_days } }}</div>
+                            <div class="col-md-4"><strong>{{ 'CERT_FORM.TRAILER_RC.TOTAL' | translate }}</strong><div>{{ quote.rc_total | number:'1.0-0' }} FCFA</div></div>
+                            <div class="col-md-4"><strong>{{ 'CERT_FORM.TRAILER_RC.TRACTOR' | translate }}</strong><div>{{ quote.rc_without_trailer | number:'1.0-0' }} FCFA</div></div>
+                            <div class="col-md-4" [class.text-danger]="quote.rc_trailer <= 0"><strong>{{ 'CERT_FORM.TRAILER_RC.TRAILER' | translate }}</strong><div>{{ quote.rc_trailer | number:'1.0-0' }} FCFA</div></div>
+                          </div>
+                        </div>
+
+                      <div class="card-body pb-0">
+                        <div class="row">
+                          <div class="col-md-4" *ngFor="let field of trailerFields">
+                            <div class="form-group">
+                              <label [for]="'trailer-single-' + field.key">{{ field.label | translate }}</label>
+                              <select *ngIf="field.type === 'select'; else trailerInput" class="form-control form-control-rounded"
+                                [id]="'trailer-single-' + field.key" [formControlName]="field.key"
+                                [class.is-invalid]="isInvalid(field.key)">
+                                <option value="">{{ 'CERT_FORM.TRAILER.NOT_PROVIDED' | translate }}</option>
+                                <option value="GV08">{{ 'CERT_FORM.TRAILER.TRAILER' | translate }}</option>
+                                <option value="GV10">{{ 'CERT_FORM.TRAILER.SEMI_TRAILER' | translate }}</option>
+                              </select>
+                              <ng-template #trailerInput>
+                                <input class="form-control form-control-rounded" [id]="'trailer-single-' + field.key"
+                                  [type]="field.type" [formControlName]="field.key"
+                                  [attr.min]="field.type === 'number' ? 0 : null"
+                                  [placeholder]="'CERT_FORM.TRAILER.NOT_PROVIDED' | translate"
+                                  [class.is-invalid]="isInvalid(field.key)">
+                              </ng-template>
+                              <div class="invalid-feedback">{{ getFieldError(field.key) || ('CERT_FORM.TRAILER.INVALID' | translate) }}</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1204,6 +1551,17 @@
                   <button type="button" class="btn btn-tool" data-card-widget="collapse">
                     <i class="fas fa-minus"></i>
                   </button>
+                </div>
+              </div>
+              <!-- Bandeau contexte conducteur -->
+              <div class="px-3 pt-2">
+                <div *ngIf="isPhysique()" class="alert alert-warning py-2 mb-0">
+                  <i class="fas fa-exclamation-triangle mr-1"></i>
+                  {{ 'CERT_FORM.DRIVER_REQUIRED_BANNER' | translate }}
+                </div>
+                <div *ngIf="!isPhysique()" class="alert alert-info py-2 mb-0">
+                  <i class="fas fa-info-circle mr-1"></i>
+                  {{ 'CERT_FORM.DRIVER_OPTIONAL_BANNER' | translate }}
                 </div>
               </div>
               <div class="card-body">

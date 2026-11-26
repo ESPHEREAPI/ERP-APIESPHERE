@@ -13,29 +13,42 @@
     <div class="card border-0 shadow-sm mb-3">
         <div class="card-body">
             <form method="get" th:action="@{/webservice/dashboard/historique}" class="row g-2 align-items-end">
-                <div class="col-md-3">
-                    <label class="form-label small text-muted mb-1">Type</label>
-                    <select class="form-select" name="type">
+                <div class="col-md-2">
+                    <label class="form-label small text-muted mb-1">Type d'operation</label>
+                    <select class="form-select form-select-sm" name="type">
                         <option value="">Tous les types</option>
                         <option th:each="t : ${types}" th:value="${t}" th:text="${t}"
                                 th:selected="${t == typeSelectionne}"></option>
                     </select>
                 </div>
-                <div class="col-md-3">
-                    <label class="form-label small text-muted mb-1">Date debut (depuis)</label>
-                    <input type="datetime-local" class="form-control" name="dateDebut"
+                <div class="col-md-2">
+                    <label class="form-label small text-muted mb-1">Declencheur</label>
+                    <select class="form-select form-select-sm" name="declencheur">
+                        <option value="">Tous</option>
+                        <option value="MANUEL" th:selected="${declencheurSelectionne == 'MANUEL'}">Manuel</option>
+                        <option value="CRON" th:selected="${declencheurSelectionne == 'CRON'}">Automatique (CRON)</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small text-muted mb-1">Police</label>
+                    <input type="text" class="form-control form-control-sm" name="police"
+                           placeholder="ex: 1017-213..." th:value="${policeSelectionnee}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small text-muted mb-1">Date debut</label>
+                    <input type="datetime-local" class="form-control form-control-sm" name="dateDebut"
                            th:value="${dateDebut != null ? #temporals.format(dateDebut, 'yyyy-MM-dd''T''HH:mm') : ''}">
                 </div>
-                <div class="col-md-3">
-                    <label class="form-label small text-muted mb-1">Date fin (jusqu'a)</label>
-                    <input type="datetime-local" class="form-control" name="dateFin"
+                <div class="col-md-2">
+                    <label class="form-label small text-muted mb-1">Date fin</label>
+                    <input type="datetime-local" class="form-control form-control-sm" name="dateFin"
                            th:value="${dateFin != null ? #temporals.format(dateFin, 'yyyy-MM-dd''T''HH:mm') : ''}">
                 </div>
-                <div class="col-md-3 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary flex-fill">
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm flex-fill">
                         <i class="bi bi-funnel me-1"></i>Filtrer
                     </button>
-                    <a th:href="@{/webservice/dashboard/historique}" class="btn btn-outline-secondary">
+                    <a th:href="@{/webservice/dashboard/historique}" class="btn btn-outline-secondary btn-sm">
                         <i class="bi bi-x-lg"></i>
                     </a>
                 </div>
@@ -43,6 +56,13 @@
         </div>
     </div>
 
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="small text-muted"><strong th:text="${resultat.totalElements}"></strong> exécution(s) pour les filtres choisis</span>
+        <div class="no-print d-flex gap-2">
+            <a class="btn btn-primary btn-sm" th:href="@{/webservice/dashboard/rapport-activite}">Rapport d’activité</a>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">Imprimer cette page / PDF</button>
+        </div>
+    </div>
     <!-- Tableau -->
     <div class="card border-0 shadow-sm">
         <div class="card-body p-0">
@@ -58,13 +78,14 @@
                         <th>Duree</th>
                         <th>Statut</th>
                         <th class="text-end">Traites</th>
-                        <th class="text-end">Echecs</th>
+                        <th class="text-end">Désactivés</th>
+                        <th class="text-end">Échecs</th>
                         <th></th>
                     </tr>
                     </thead>
                     <tbody>
                     <tr th:if="${#lists.isEmpty(resultat.contenu)}">
-                        <td colspan="10" class="text-center text-muted py-5">Aucune execution trouvee pour ces criteres.</td>
+                        <td colspan="11" class="text-center text-muted py-5">Aucune execution trouvee pour ces criteres.</td>
                     </tr>
                     <tr th:each="h : ${resultat.contenu}">
                         <td class="text-muted" th:text="${h.id}">1</td>
@@ -79,6 +100,7 @@
                         <td th:text="${h.dureeMs != null ? h.dureeMs + ' ms' : '-'}">-</td>
                         <td><span th:class="'badge statut-' + ${h.statut}" th:text="${h.statut}">STATUT</span></td>
                         <td class="text-end" th:text="${h.nbTraites != null ? h.nbTraites : '-'}">-</td>
+                        <td class="text-end" th:text="${h.nbDesactives != null ? h.nbDesactives : '—'}"></td>
                         <td class="text-end">
                             <span th:if="${h.nbEchecs != null and h.nbEchecs > 0}" class="text-danger fw-semibold" th:text="${h.nbEchecs}">0</span>
                             <span th:if="${h.nbEchecs == null or h.nbEchecs == 0}" class="text-muted" th:text="${h.nbEchecs != null ? h.nbEchecs : '-'}">0</span>
@@ -102,10 +124,16 @@
             <nav>
                 <ul class="pagination pagination-sm mb-0">
                     <li class="page-item" th:classappend="${resultat.page == 0} ? 'disabled'">
-                        <a class="page-link" th:href="@{/webservice/dashboard/historique(type=${typeSelectionne}, dateDebut=${dateDebut}, dateFin=${dateFin}, page=${resultat.page - 1}, size=${resultat.taille})}">Precedent</a>
+                        <a class="page-link" th:href="@{/webservice/dashboard/historique(type=${typeSelectionne}, declencheur=${declencheurSelectionne}, police=${policeSelectionnee},
+                            dateDebut=${dateDebut != null ? #temporals.format(dateDebut, 'yyyy-MM-dd''T''HH:mm') : null},
+                            dateFin=${dateFin != null ? #temporals.format(dateFin, 'yyyy-MM-dd''T''HH:mm') : null},
+                            page=${resultat.page - 1}, size=${resultat.taille})}">Precedent</a>
                     </li>
                     <li class="page-item" th:classappend="${resultat.dernierePage} ? 'disabled'">
-                        <a class="page-link" th:href="@{/webservice/dashboard/historique(type=${typeSelectionne}, dateDebut=${dateDebut}, dateFin=${dateFin}, page=${resultat.page + 1}, size=${resultat.taille})}">Suivant</a>
+                        <a class="page-link" th:href="@{/webservice/dashboard/historique(type=${typeSelectionne}, declencheur=${declencheurSelectionne}, police=${policeSelectionnee},
+                            dateDebut=${dateDebut != null ? #temporals.format(dateDebut, 'yyyy-MM-dd''T''HH:mm') : null},
+                            dateFin=${dateFin != null ? #temporals.format(dateFin, 'yyyy-MM-dd''T''HH:mm') : null},
+                            page=${resultat.page + 1}, size=${resultat.taille})}">Suivant</a>
                     </li>
                 </ul>
             </nav>

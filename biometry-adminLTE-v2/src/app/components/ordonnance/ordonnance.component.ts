@@ -80,7 +80,7 @@ private searchTimeout: any = null;
   chargerPage(page: number): void {
     this.isLoading = true;
     this.ordonnanceService.getPrestationsPaginees(page, this.pageSize, {
-      prestataireId: this.filtrePrestataire  || undefined,
+      prestataireId: this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '__NO_PROVIDER__') : (this.filtrePrestataire || undefined),
       dateMin:       this.filtreDateMin      || undefined,
       dateMax:       this.filtreDateMax      || undefined,
     
@@ -105,7 +105,7 @@ private searchTimeout: any = null;
   appliquerFiltres(): void { this.chargerPage(0); }
 
   reinitialiserFiltres(): void {
-  this.filtrePrestataire  = '';
+  this.filtrePrestataire = this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '') : '';
   this.filtreDateMin      = '';
   this.filtreDateMax      = '';
   this.filtreDateEncMin   = '';
@@ -131,7 +131,7 @@ private searchTimeout: any = null;
   exporterDetaille(): void {
     // À implémenter selon le service backend
     /**this.ordonnanceService.exporterDetaille?.({
-      prestataireId: this.filtrePrestataire  || undefined,
+      prestataireId: this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '__NO_PROVIDER__') : (this.filtrePrestataire || undefined),
       dateMin:       this.filtreDateMin      || undefined,
       dateMax:       this.filtreDateMax      || undefined,
       dateEncMin:    this.filtreDateEncMin   || undefined,
@@ -145,7 +145,7 @@ private searchTimeout: any = null;
   exporterSimple(): void {
     // À implémenter selon le service backend
  /**    this.ordonnanceService.exporterSimple?.({
-      prestataireId: this.filtrePrestataire  || undefined,
+      prestataireId: this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '__NO_PROVIDER__') : (this.filtrePrestataire || undefined),
       dateMin:       this.filtreDateMin      || undefined,
       dateMax:       this.filtreDateMax      || undefined,
       souscripteur:  this.filtreSouscripteur || undefined,

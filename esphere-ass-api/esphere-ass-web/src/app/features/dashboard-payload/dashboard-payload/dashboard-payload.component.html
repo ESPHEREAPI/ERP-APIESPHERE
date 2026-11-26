@@ -104,7 +104,7 @@
         <div class="small-box bg-gradient-warning">
           <div class="inner">
             <h3>{{ stats.pdfDownloaded }}</h3>
-            <p>{{ 'DASHBOARD.PDF_DOWNLOADED' | translate }}</p>
+            <p>{{ 'DASHBOARD.DOCUMENTS_AVAILABLE' | translate }}</p>
           </div>
           <div class="icon"><i class="fas fa-file-pdf"></i></div>
           <a routerLink="/certificates/downloads" class="small-box-footer">
@@ -202,7 +202,7 @@
                         </button>
                         <!-- Télécharger PDF fusionné -->
                         <button class="btn btn-outline-success btn-xs"
-                                (click)="downloadProductionById(prod)"
+                                (click)="openPreview(prod)"
                                 [disabled]="downloadingProd"
                                 [title]="'COMMON.DOWNLOAD' | translate">
                           <span *ngIf="downloadingProd"
@@ -255,26 +255,29 @@
           </div>
         </div>
 
-        <!-- Info box jaune -->
+        <!-- Info box CIMA -->
         <div class="info-box mb-3 elevation-1">
           <span class="info-box-icon elevation-1"
-                style="background:#f39c12">
+                style="background:#3b82f6">
             <i class="fas fa-file-invoice" style="color:#fff"></i>
           </span>
           <div class="info-box-content">
-            <span class="info-box-text">{{ 'DASHBOARD.YELLOW_CERTS' | translate }}</span>
-            <span class="info-box-number">{{ stats.yellowCerts }}</span>
+            <span class="info-box-text">{{ 'DASHBOARD.CIMA_CERTS' | translate }}</span>
+            <span class="info-box-number">{{ stats.cimaCerts }} <small>{{ 'DASHBOARD.STOCK_REMAINING' | translate }}</small></span>
+            <small class="text-muted">{{ 'DASHBOARD.ISSUED_COUNT' | translate:{count:stats.cimaIssued} }}</small>
           </div>
         </div>
 
-        <!-- Info box verte -->
+        <!-- Info box Carte Rose -->
         <div class="info-box mb-3 elevation-1">
-          <span class="info-box-icon bg-success elevation-1">
-            <i class="fas fa-file-invoice"></i>
+          <span class="info-box-icon elevation-1"
+                style="background:#ec4899">
+            <i class="fas fa-file-invoice" style="color:#fff"></i>
           </span>
           <div class="info-box-content">
-            <span class="info-box-text">{{ 'DASHBOARD.GREEN_CERTS' | translate }}</span>
-            <span class="info-box-number">{{ stats.greenCerts }}</span>
+            <span class="info-box-text">{{ 'DASHBOARD.CARTE_ROSE_CERTS' | translate }}</span>
+            <span class="info-box-number">{{ stats.carteRoseCerts }} <small>{{ 'DASHBOARD.STOCK_REMAINING' | translate }}</small></span>
+            <small class="text-muted">{{ 'DASHBOARD.ISSUED_COUNT' | translate:{count:stats.roseIssued} }}</small>
           </div>
         </div>
 
@@ -325,6 +328,7 @@
 
         <!-- ── Corps ── -->
         <div class="modal-body p-0">
+          <div *ngIf="documentError" class="alert alert-danger m-3" role="alert">{{ documentError }}</div>
 
           <!-- Section 1 — Informations générales -->
           <div class="px-4 pt-3 pb-2">
@@ -425,14 +429,20 @@
             <p class="text-uppercase text-muted font-weight-bold mb-2" style="font-size:.7rem;letter-spacing:.08em">
               <i class="fas fa-certificate mr-1"></i>
               {{ 'DASHBOARD.ASSOC_CERTS' | translate }}
-              <span class="badge badge-primary ml-1">{{ prod.certificates?.length || 0 }}</span>
+              <span class="badge badge-primary ml-1">{{ detailCertificates.length }}</span>
             </p>
 
-            <div *ngIf="!prod.certificates?.length" class="text-center py-3 text-muted">
+            <div class="btn-group mb-3" role="group" aria-label="Documents">
+              <button class="btn btn-sm" [class.btn-primary]="detailKind === 'cima'" [class.btn-outline-primary]="detailKind !== 'cima'"
+                (click)="selectDetailKind('cima')" [disabled]="downloadingProd">{{ 'DASHBOARD.CIMA_CERTS' | translate }} ({{ prod.certificates?.length || 0 }})</button>
+              <button class="btn btn-sm" [class.btn-primary]="detailKind === 'rose'" [class.btn-outline-primary]="detailKind !== 'rose'"
+                (click)="selectDetailKind('rose')" [disabled]="downloadingProd">{{ 'DASHBOARD.CARTE_ROSE_CERTS' | translate }} ({{ certificatesFor(selectedProduction, 'rose').length }})</button>
+            </div>
+            <div *ngIf="!detailCertificates.length" class="text-center py-3 text-muted">
               <i class="fas fa-inbox fa-2x mb-2 d-block"></i>{{ 'DASHBOARD.NO_CERT' | translate }}
             </div>
 
-            <div class="table-responsive" *ngIf="prod.certificates?.length">
+            <div class="table-responsive" *ngIf="detailCertificates.length">
               <table class="table table-sm table-bordered table-hover mb-0" style="font-size:.82rem">
                 <thead class="thead-light">
                   <tr>
@@ -448,7 +458,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let cert of prod.certificates; let j = index">
+                  <tr *ngFor="let cert of detailCertificates; let j = index">
                     <td class="text-muted">{{ j + 1 }}</td>
                     <td>
                       <span class="badge badge-light border" style="font-size:.78rem">
@@ -475,8 +485,8 @@
                     </td>
                     <td>
                       <span class="badge"
-                            [ngClass]="cert.state === 'PRINTED' ? 'badge-success' : cert.state === 'PENDING' ? 'badge-warning' : 'badge-secondary'">
-                        {{ cert.state || '—' }}
+                            [ngClass]="stateClass(cert)">
+                        {{ stateLabel(cert) }}
                       </span>
                     </td>
                     <td>
@@ -484,7 +494,7 @@
                         <div class="btn-group btn-group-xs">
                           <!-- Imprimer -->
                           <button class="btn btn-outline-info btn-xs"
-                                  (click)="openPreview(selectedProduction)"
+                                  (click)="openPreview(selectedProduction, cert.reference)"
                                   [title]="'COMMON.PREVIEW' | translate">
                             <i class="fas fa-print"></i>
                           </button>
@@ -519,13 +529,13 @@
           </button>
           <!-- Aperçu & Impression -->
           <button class="btn btn-info btn-sm"
-                  (click)="openPreview(selectedProduction)">
+                  (click)="openPreview(selectedProduction, detailCertificates[0]?.reference)">
             <i class="fas fa-print mr-1"></i>{{ 'COMMON.PREVIEW' | translate }}
           </button>
           <!-- Télécharger tout le lot -->
           <button class="btn btn-success btn-sm"
                   (click)="downloadProductionById(selectedProduction)"
-                  [disabled]="downloadingProd">
+                  [disabled]="downloadingProd || !detailCertificates.length">
             <span *ngIf="downloadingProd"
                   class="spinner-border spinner-border-sm mr-1"></span>
             <i *ngIf="!downloadingProd" class="fas fa-download mr-1"></i>
@@ -542,6 +552,7 @@
 <!-- ══ COMPOSANT PRÉVISUALISATION / IMPRESSION ══════════════════ -->
 <app-certificate-preview
   [production]="previewProduction"
+  [initialReference]="previewReference"
   [visible]="showPreview"
   (closeEvent)="closePreview()">
 </app-certificate-preview>

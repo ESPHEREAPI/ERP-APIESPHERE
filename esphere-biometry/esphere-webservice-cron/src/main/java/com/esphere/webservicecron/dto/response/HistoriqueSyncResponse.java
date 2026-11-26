@@ -18,6 +18,10 @@ public class HistoriqueSyncResponse {
     private String statut;
     private Integer nbTraites;
     private Integer nbEchecs;
+    private Integer nbCreations;
+    private Integer nbMisAJour;
+    private Integer nbDesactives;
     private String detailsEchecs;
+    private String detailsTraites;
     private String messageErreur;
 }

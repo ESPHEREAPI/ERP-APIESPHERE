@@ -1,10 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { CertificateService } from '../../../core/services/certificate.service';
-import { Toast } from 'ngx-toastr';
+import { CertificateInfo } from '../../../core/model/CertificateInfo';
 import { ApiResponse } from '../../../core/model/ApiResponse';
 import { ProductionData } from '../../../core/model/ProductionData';
 interface AppToast {
@@ -42,7 +42,7 @@ export class TelechargementComponent implements OnInit {
   // ── Toasts ───────────────────────────────────────────────────
   //: Toast[] = [];
  
-  constructor(private certificateService: CertificateService) {}
+  constructor(private certificateService: CertificateService, private translate: TranslateService) {}
  
   ngOnInit(): void {
     this.loadData();
@@ -56,15 +56,15 @@ export class TelechargementComponent implements OnInit {
  
     this.certificateService.getAllProductions().subscribe({
       next: (data) => {
-        this.productions         = data;
-        this.filteredProductions = data;
+        this.productions = this.withAllDocuments(data);
+        this.filteredProductions = this.productions;
         console.log(data);
  
         // Ouvre la première production par défaut
         this.openProductions = data.map((_: any, i: number) => i === 0);
  
         // Compte total des certificats
-        this.totalCertificates = data.reduce(
+        this.totalCertificates = this.productions.reduce(
           (sum: number, p: any) =>
             sum + (p.data?.certificates?.length || 0), 0
         );
@@ -73,7 +73,7 @@ export class TelechargementComponent implements OnInit {
       },
       error: () => {
         this.isLoading = false;
-        this.showToast('Erreur lors du chargement des données', 'error');
+        this.showToast(this.translate.instant('CERT_PDF.LOAD_ERROR'), 'error');
       }
     });
   }
@@ -124,103 +124,75 @@ export class TelechargementComponent implements OnInit {
   // TÉLÉCHARGEMENTS
   // ════════════════════════════════════════════════════════════
  
-  /**
-   * Télécharge un certificat via notre API backend (BLOB Oracle)
-   * @param cert      Le certificat à télécharger
-   * @param prodIndex Index de la production (pour le spinner)
-   * @param certIndex Index du certificat dans la production
-   */
-  downloadFromApi(cert: any, prodIndex: number, certIndex: number): void {
-    // ✅ Garde contre undefined
-  if (!cert?.reference) {
-    this.showToast(`ID manquant pour ${cert?.reference}`, 'error');
-    console.error('cert.id est undefined :', cert);
-    return;
-  } 
-    const key = `${prodIndex}-${certIndex}`;
+  /** Ajoute les cartes roses sans modifier les réponses originales. */
+  private withAllDocuments(productions: ApiResponse<ProductionData>[]): ApiResponse<ProductionData>[] {
+    return productions.map(production => ({
+      ...production,
+      data: {
+        ...production.data,
+        certificates: (production.data?.certificates ?? []).flatMap(parent => {
+          const documents = [{ ...parent, document_kind: 'cima' }];
+          const child = parent.child_certificate;
+          if (child?.reference) {
+            documents.push({
+              ...parent, ...child,
+              starts_at: child.starts_at || parent.starts_at,
+              ends_at: child.ends_at || parent.ends_at,
+              state: typeof child.state === 'string' ? child.state : child.state?.label || child.state?.name || '',
+              certificate_variant: null,
+              child_certificate: null,
+              document_kind: 'rose'
+            });
+          }
+          return documents;
+        })
+      }
+    }));
+  }
+
+  async downloadFromApi(cert: CertificateInfo, prodIndex: number, certIndex: number): Promise<void> {
+    if (!cert?.reference || this.isDownloading(prodIndex, certIndex) || this.downloadingAll) return;
+    const key = prodIndex + '-' + certIndex;
     this.downloadingMap[key] = true;
     this.downloadingCount++;
- 
-    this.certificateService.downloadPdf(cert.reference).subscribe({
-      next: (blob: Blob) => {
-        // Crée un lien temporaire et déclenche le téléchargement
-        this.triggerDownload(blob, `${cert.reference}.pdf`);
-        this.downloadingMap[key] = false;
-        this.downloadingCount    = Math.max(0, this.downloadingCount - 1);
-        this.showToast(`PDF ${cert.reference} téléchargé`, 'success');
-      },
-      error: () => {
-        this.downloadingMap[key] = false;
-        this.downloadingCount    = Math.max(0, this.downloadingCount - 1);
-        this.showToast(
-          `Erreur téléchargement ${cert.reference}`, 'error'
-        );
-      }
-    });
+    try {
+      const pdf = await this.certificateService.buildCertificatesPdf([cert]);
+      this.certificateService.triggerDownload(pdf, cert.reference + '.pdf');
+      this.showToast(this.translate.instant('CERT_PDF.DOWNLOAD_SUCCESS', { reference: cert.reference }), 'success');
+    } catch {
+      this.showToast(this.translate.instant('CERT_PDF.DOWNLOAD_ERROR', { reference: cert.reference }), 'error');
+    } finally {
+      this.downloadingMap[key] = false;
+      this.downloadingCount = Math.max(0, this.downloadingCount - 1);
+    }
   }
- 
-  /**
-   * Télécharge tous les PDFs d'une production
-   * Décale chaque téléchargement de 400ms pour éviter le blocage navigateur
-   */
-  downloadProduction(prod: any, event: Event): void {
-    // Empêche le toggle de l'accordéon
+
+  async downloadProduction(prod: ApiResponse<ProductionData>, event: Event): Promise<void> {
     event.stopPropagation();
- 
-    const certs = prod.data?.certificates || [];
-    this.showToast(
-      `Téléchargement de ${certs.length} certificat(s)...`, 'info'
-    );
- 
-    certs.forEach((cert: any, i: number) => {
-      setTimeout(() => {
-        // Utilise le lien direct de l'API externe
-        const link    = document.createElement('a');
-        link.href     = cert.download_link;
-        link.target   = '_blank';
-        link.download = `${cert.reference}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }, i * 400); // 400ms entre chaque pour éviter le blocage
-    });
+    await this.downloadDocuments(prod.data?.certificates ?? [], 'attestations-' + prod.data.reference + '.pdf');
   }
- 
-  /**
-   * Télécharge TOUS les PDFs de toutes les productions
-   */
-  downloadAll(): void {
+
+  async downloadAll(): Promise<void> {
+    const documents = this.filteredProductions.flatMap(prod => prod.data?.certificates ?? []);
+    await this.downloadDocuments(documents, 'attestations.pdf');
+  }
+
+  private async downloadDocuments(documents: CertificateInfo[], filename: string): Promise<void> {
+    if (!documents.length || this.downloadingAll || this.downloadingCount > 0) return;
     this.downloadingAll = true;
- 
-    let delay = 0;
-    let total = 0;
- 
-    this.productions.forEach(prod => {
-      const certs = prod.data?.certificates || [];
-      certs.forEach((cert: any) => {
-        setTimeout(() => {
-          const link    = document.createElement('a');
-          link.href     = cert.download_link;
-          link.target   = '_blank';
-          link.download = `${cert.reference}.pdf`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          total++;
-        }, delay);
-        delay += 400;
-      });
-    });
- 
-    // Réinitialise après tous les téléchargements
-    setTimeout(() => {
+    this.downloadingCount = documents.length;
+    try {
+      const pdf = await this.certificateService.buildCertificatesPdf(documents);
+      this.certificateService.triggerDownload(pdf, filename);
+      this.showToast(this.translate.instant('CERT_PDF.GROUP_SUCCESS', { count: documents.length }), 'success');
+    } catch {
+      this.showToast(this.translate.instant('CERT_PDF.GROUP_ERROR'), 'error');
+    } finally {
       this.downloadingAll = false;
-      this.showToast(
-        `${this.totalCertificates} PDF(s) téléchargés`, 'success'
-      );
-    }, delay + 500);
+      this.downloadingCount = 0;
+    }
   }
- 
+
   // ════════════════════════════════════════════════════════════
   // UTILITAIRES
   // ════════════════════════════════════════════════════════════
@@ -230,21 +202,6 @@ export class TelechargementComponent implements OnInit {
    */
   isDownloading(prodIndex: number, certIndex: number): boolean {
     return !!this.downloadingMap[`${prodIndex}-${certIndex}`];
-  }
- 
-  /**
-   * Déclenche le téléchargement d'un Blob dans le navigateur
-   */
-  private triggerDownload(blob: Blob, filename: string): void {
-    const url  = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href     = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    // Libère la mémoire après 1s
-    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   }
  
   /**

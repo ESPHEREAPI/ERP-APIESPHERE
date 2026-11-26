@@ -6,7 +6,7 @@
       <!-- Filtre prestataire → SERVEUR -->
       <div class="col-md-3">
        <select class="form-control input-sm"
-        [(ngModel)]="filtrePrestataire"
+        [(ngModel)]="filtrePrestataire" [disabled]="isPrestataire"
         (change)="appliquerFiltresServeur()">
   <option value="">{{ 'tous_prestataires' | translate }}</option>
   <option *ngFor="let p of prestataires" [value]="p.id">{{ p.nom }}</option>

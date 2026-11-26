@@ -78,7 +78,7 @@ export class ExamenComponent implements OnInit, OnDestroy {
   chargerPage(page: number): void {
     this.isLoading = true;
     this.examenService.getPrestationsPaginees(page, this.pageSize, {
-      prestataireId: this.filtrePrestataire  || undefined,
+      prestataireId: this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '__NO_PROVIDER__') : (this.filtrePrestataire || undefined),
       dateMin:       this.filtreDateMin      || undefined,
       dateMax:       this.filtreDateMax      || undefined,
       souscripteur:  this.filtreSouscripteur || undefined,
@@ -107,7 +107,7 @@ export class ExamenComponent implements OnInit, OnDestroy {
 
   reinitialiserFiltres(): void {
     if (this.searchTimeout) clearTimeout(this.searchTimeout);
-    this.filtrePrestataire  = '';
+    this.filtrePrestataire = this.isPrestataire ? (this.authService.getStoredUser()?.prestataireId || '') : '';
     this.filtreDateMin      = '';
     this.filtreDateMax      = '';
     this.filtreDateEncMin   = '';

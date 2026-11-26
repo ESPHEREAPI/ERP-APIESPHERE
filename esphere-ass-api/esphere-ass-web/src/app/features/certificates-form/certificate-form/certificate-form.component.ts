@@ -10,7 +10,7 @@ import {
 } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
-import { Subject, EMPTY } from 'rxjs';
+import { Subject, EMPTY, forkJoin } from 'rxjs';
 import {
   debounceTime,
   switchMap, takeUntil, catchError
@@ -19,6 +19,7 @@ import { CertificateService } from '../../../core/services/certificate.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { InsuranceCertificateRequest } from '../../../core/model/InsuranceCertificateRequest';
 import { ProductionRequest } from '../../../core/model/ProductionRequest';
+import { CertificatePreviewComponent } from '../../certificates/certificate-preview/certificate-preview.component';
 
 type PoliceStatus = 'idle' | 'checking' | 'found' | 'not_found' | 'error';
 type ViewMode = 'form' | 'fleet';
@@ -32,13 +33,34 @@ export interface ParsedError {
 @Component({
   selector: 'app-certificate-form',
   standalone: true,
-  imports: [CommonModule, RouterModule, ReactiveFormsModule, FormsModule, TranslatePipe],
+  imports: [CommonModule, RouterModule, ReactiveFormsModule, FormsModule, TranslatePipe, CertificatePreviewComponent],
   templateUrl: './certificate-form.component.html',
   styleUrl: './certificate-form.component.css'
 })
 export class CertificateFormComponent implements OnInit, OnDestroy {
 
   productionForm!: FormGroup;
+  readonly financialFields = [
+    { key: 'vignette', label: 'CERT_FORM.FINANCE.VIGNETTE' },
+    { key: 'prime_nette', label: 'CERT_FORM.FINANCE.NET_PREMIUM' },
+    { key: 'prime_total', label: 'CERT_FORM.FINANCE.TOTAL_PREMIUM' },
+    { key: 'tva', label: 'CERT_FORM.FINANCE.VAT' },
+    { key: 'carte_rose', label: 'CERT_FORM.FINANCE.PINK_CARD' },
+    { key: 'fichier_central', label: 'CERT_FORM.FINANCE.CENTRAL_REGISTER' },
+    { key: 'accessoires', label: 'CERT_FORM.FINANCE.ADDITIONAL_CHARGES' },
+  ] as const;
+  readonly trailerFields = [
+    { key: 'trailer_licence_plate', label: 'CERT_FORM.TRAILER.PLATE', type: 'text' },
+    { key: 'trailer_brand', label: 'CERT_FORM.TRAILER.BRAND', type: 'text' },
+    { key: 'trailer_model', label: 'CERT_FORM.TRAILER.MODEL', type: 'text' },
+    { key: 'trailer_chassis', label: 'CERT_FORM.TRAILER.CHASSIS', type: 'text' },
+    { key: 'trailer_first_registration_date', label: 'CERT_FORM.TRAILER.FIRST_REG', type: 'date' },
+    { key: 'trailer_category', label: 'CERT_FORM.TRAILER.CATEGORY', type: 'text' },
+    { key: 'trailer_genre', label: 'CERT_FORM.TRAILER.GENRE', type: 'select' },
+    { key: 'trailer_type', label: 'CERT_FORM.TRAILER.TYPE', type: 'text' },
+    { key: 'trailer_gross_weight', label: 'CERT_FORM.TRAILER.GROSS_WEIGHT', type: 'number' },
+    { key: 'trailer_payload_capacity', label: 'CERT_FORM.TRAILER.PAYLOAD', type: 'number' },
+  ] as const;
   isSubmitting = false;
   errorResponse: any = null;
   successResponse: any = null;
@@ -58,6 +80,147 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   pendingRequest: InsuranceCertificateRequest | null = null;
   confirmJsonString = '';
 
+  showZoneDialog = false;
+  invalidZone = '';
+  primeRcZero = false;
+  calculatingTrailerRc = false;
+  preparingCertificate = false;
+  preparedCertificateCount = 0;
+  private confirmationVersion = 0;
+  private trailerRcVersion = 0;
+  private trailerRcSnapshot = '';
+  private trailerRcQuotes: Record<number, { rc_total: number; rc_without_trailer: number; rc_trailer: number; annual_tariff?: number; covered_days?: number; annual_days?: number }> = {};
+
+  private trailerRcInputs(): { index: number; production: ProductionRequest }[] {
+    return this.viewMode === 'fleet'
+      ? Array.from(this.selectedIds).map(index => ({ index, production: this.foundProductions[index] }))
+        .filter(row => row.production.vehicle_has_trailer)
+      : this.productionForm.getRawValue().vehicle_has_trailer
+        ? [{ index: -1, production: this.productionForm.getRawValue() }] : [];
+  }
+
+  getTrailerRcQuote(index: number) {
+    return this.trailerRcSnapshot === JSON.stringify(this.trailerRcInputs()) ? this.trailerRcQuotes[index] : undefined;
+  }
+
+  refreshTrailerRc(continueSubmission = false): void {
+    const rows = this.trailerRcInputs();
+    const version = ++this.trailerRcVersion;
+    const snapshot = JSON.stringify(rows);
+    this.trailerRcQuotes = {};
+    this.pendingRequest = null;
+    this.showConfirmDialog = false;
+    if (!rows.length) {
+      this.calculatingTrailerRc = false;
+      if (continueSubmission) this.viewMode === 'fleet' ? this.prepareFleetConfirm() : this.prepareSingleConfirm();
+      return;
+    }
+    this.calculatingTrailerRc = true;
+    forkJoin(rows.map(row => this.certificateService.quoteTrailerRc(row.production)))
+      .pipe(takeUntil(this.destroy$)).subscribe({
+        next: quotes => {
+          if (version !== this.trailerRcVersion) return;
+          this.calculatingTrailerRc = false;
+          if (snapshot !== JSON.stringify(this.trailerRcInputs())) {
+            this.showTrailerRcError({ message: 'CERT_FORM.TRAILER_RC.CHANGED' }); return;
+          }
+          this.trailerRcSnapshot = snapshot;
+          quotes.forEach((quote, i) => this.trailerRcQuotes[rows[i].index] = quote);
+          const invalid = quotes.findIndex(quote => quote.rc_trailer <= 0);
+          if (invalid >= 0) {
+            const quote = quotes[invalid];
+            if (this.viewMode === 'fleet') this.expandedIndex = rows[invalid].index;
+            this.showTrailerRcError({ message: 'CERT_FORM.TRAILER_RC.POSITIVE_REQUIRED', params: {
+              total: quote.rc_total, tractor: quote.rc_without_trailer, trailer: quote.rc_trailer
+            } }); return;
+          }
+          this.parsedErrors = []; this.errorResponse = null;
+          if (continueSubmission) this.viewMode === 'fleet' ? this.prepareFleetConfirm() : this.prepareSingleConfirm();
+        },
+        error: err => {
+          if (version !== this.trailerRcVersion) return;
+          this.calculatingTrailerRc = false;
+          if (snapshot === JSON.stringify(this.trailerRcInputs())) this.showTrailerRcError(err);
+        }
+      });
+  }
+
+  private showTrailerRcError(err: any): void {
+    const error = err?.error || err;
+    const key = error?.message?.startsWith('CERT_FORM.TRAILER_RC.')
+      ? error.message : 'CERT_FORM.TRAILER_RC.CALCULATION_FAILED';
+    const params = { ...(error?.params || {}) };
+    if (typeof params.fields === 'string') {
+      params.fields = params.fields.split(',').map((name: string) => {
+        const field = this.trailerFields.find(field => field.key === name.trim());
+        return field ? this.translate.instant(field.label) : this.getFieldLabel(name.trim());
+      }).join(', ');
+    }
+    this.errorResponse = error;
+    this.parsedErrors = [{ field: this.translate.instant('CERT_FORM.TRAILER_RC.TITLE'),
+      message: this.translate.instant(key, params), icon: 'fa-coins' }];
+    this.fieldErrors = {};
+  }
+
+  fleetDriverError = '';
+
+  // ── Aperçu / impression / téléchargement depuis l'écran de succès ──
+  showPreview = false;
+  downloadingProdRef: string | null = null;
+
+  openSuccessPreview(): void {
+    this.showPreview = true;
+  }
+
+  closeSuccessPreview(): void {
+    this.showPreview = false;
+  }
+
+  async downloadSuccessCertificates(): Promise<void> {
+    const certs = (this.successResponse?.data?.certificates ?? []).map((c: any) => ({
+      download_link: c.download_link,
+      reference: c.reference,
+    }));
+    if (!certs.length) return;
+
+    this.downloadingProdRef = this.successResponse?.data?.reference ?? 'production';
+    try {
+      await this.certificateService.downloadProductionAsPdf(
+        certs,
+        this.successResponse?.data?.reference ?? 'production'
+      );
+    } catch (err) {
+      console.error('Erreur téléchargement production :', err);
+    } finally {
+      this.downloadingProdRef = null;
+    }
+  }
+
+  private readonly VALID_ZONES = ['A', 'B'];
+
+  readonly VEHICLE_CATEGORY_LABELS: Record<string, string> = {
+    '01': 'Véhicule léger', '02': 'Utilitaire', '03': 'Poids lourd',
+    '04': 'Moto', '05': 'Engin spécial', '06': 'Remorque', '07': 'Tracteur',
+    '08': 'Cyclomoteur', '09': 'Autres',
+  };
+
+  readonly PROFESSION_LABELS: Record<string, string> = {
+    'ST01': 'Fonctionnaire', 'ST02': 'Salarié du privé', 'ST03': 'Commerçant',
+    'ST04': 'Agriculteur', 'ST05': 'Artisan', 'ST06': 'Professions libérales',
+    'ST07': 'Étudiant', 'ST08': 'Retraité', 'ST09': 'Sans emploi',
+    'ST10': 'Militaire / Police', 'ST11': 'Religieux', 'ST12': 'Autres',
+  };
+
+  getCategoryLabel(code: string): string {
+    if (!code) return '';
+    return this.VEHICLE_CATEGORY_LABELS[code] ? `${code} - ${this.VEHICLE_CATEGORY_LABELS[code]}` : code;
+  }
+
+  getProfessionLabel(code: string): string {
+    if (!code) return '';
+    return this.PROFESSION_LABELS[code] ? `${code} — ${this.PROFESSION_LABELS[code]}` : code;
+  }
+
   expandedIndex: number | null = null;
 
   existingCertsMap: Map<string, any> = new Map();
@@ -74,39 +237,40 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   // ── Clés i18n pour chaque champ technique ────────────────────
   // Résolution via translate.instant('CERT_FORM.FIELD.' + field)
   private readonly FIELD_I18N_KEYS: Record<string, string> = {
-    starts_at:                       'CERT_FORM.FIELD.starts_at',
-    ends_at:                         'CERT_FORM.FIELD.ends_at',
-    rc:                              'CERT_FORM.FIELD.rc',
-    police_number:                   'CERT_FORM.FIELD.police_number',
-    certificate_variant_code:        'CERT_FORM.FIELD.certificate_variant_code',
-    customer_name:                   'CERT_FORM.FIELD.customer_name',
-    customer_phone:                  'CERT_FORM.FIELD.customer_phone',
-    customer_email:                  'CERT_FORM.FIELD.customer_email',
-    customer_type:                   'CERT_FORM.FIELD.customer_type',
-    insured_birthdate:               'CERT_FORM.FIELD.insured_birthdate',
-    licence_plate:                   'CERT_FORM.FIELD.licence_plate',
-    vehicle_chassis:                 'CERT_FORM.FIELD.vehicle_chassis',
-    vehicle_brand:                   'CERT_FORM.FIELD.vehicle_brand',
-    vehicle_model:                   'CERT_FORM.FIELD.vehicle_model',
-    vehicle_category:                'CERT_FORM.FIELD.vehicle_category',
-    vehicle_gross_weight:            'CERT_FORM.FIELD.vehicle_gross_weight',
-    nb_of_seats:                     'CERT_FORM.FIELD.nb_of_seats',
-    fiscal_power:                    'CERT_FORM.FIELD.fiscal_power',
-    circulation_zone:                'CERT_FORM.FIELD.circulation_zone',
+    starts_at: 'CERT_FORM.FIELD.starts_at',
+    ends_at: 'CERT_FORM.FIELD.ends_at',
+    rc: 'CERT_FORM.FIELD.rc',
+    police_number: 'CERT_FORM.FIELD.police_number',
+    certificate_variant_code: 'CERT_FORM.FIELD.certificate_variant_code',
+    customer_name: 'CERT_FORM.FIELD.customer_name',
+    customer_phone: 'CERT_FORM.FIELD.customer_phone',
+    customer_email: 'CERT_FORM.FIELD.customer_email',
+    customer_type: 'CERT_FORM.FIELD.customer_type',
+    insured_birthdate: 'CERT_FORM.FIELD.insured_birthdate',
+    licence_plate: 'CERT_FORM.FIELD.licence_plate',
+    vehicle_chassis: 'CERT_FORM.FIELD.vehicle_chassis',
+    vehicle_brand: 'CERT_FORM.FIELD.vehicle_brand',
+    vehicle_model: 'CERT_FORM.FIELD.vehicle_model',
+    vehicle_category: 'CERT_FORM.FIELD.vehicle_category',
+    vehicle_displacement: 'CERT_FORM.DISPLACEMENT',
+    vehicle_gross_weight: 'CERT_FORM.FIELD.vehicle_gross_weight',
+    nb_of_seats: 'CERT_FORM.FIELD.nb_of_seats',
+    fiscal_power: 'CERT_FORM.FIELD.fiscal_power',
+    circulation_zone: 'CERT_FORM.FIELD.circulation_zone',
     vehicle_first_registration_date: 'CERT_FORM.FIELD.vehicle_first_registration_date',
-    trailer_licence_plate:           'CERT_FORM.FIELD.trailer_licence_plate',
-    driver_name:                     'CERT_FORM.FIELD.driver_name',
-    driver_permis:                   'CERT_FORM.FIELD.driver_permis',
-    driver_permis_categorie:         'CERT_FORM.FIELD.driver_permis_categorie',
-    driver_birthdate:                'CERT_FORM.FIELD.driver_birthdate',
-    driver_licence_issued_at:        'CERT_FORM.FIELD.driver_licence_issued_at',
-    taxpayer_number:                 'CERT_FORM.FIELD.taxpayer_number',
-    vehicle_energy:                  'CERT_FORM.FIELD.vehicle_energy',
-    vehicle_genre:                   'CERT_FORM.FIELD.vehicle_genre',
-    vehicule_usage:                  'CERT_FORM.FIELD.vehicule_usage',
-    vehicle_type:                    'CERT_FORM.FIELD.vehicle_type',
-    driver_licence_number:           'CERT_FORM.FIELD.driver_licence_number',
-    driver_licence_category:         'CERT_FORM.FIELD.driver_licence_category',
+    trailer_licence_plate: 'CERT_FORM.FIELD.trailer_licence_plate',
+    driver_name: 'CERT_FORM.FIELD.driver_name',
+    driver_permis: 'CERT_FORM.FIELD.driver_permis',
+    driver_permis_categorie: 'CERT_FORM.FIELD.driver_permis_categorie',
+    driver_birthdate: 'CERT_FORM.FIELD.driver_birthdate',
+    driver_licence_issued_at: 'CERT_FORM.FIELD.driver_licence_issued_at',
+    taxpayer_number: 'CERT_FORM.FIELD.taxpayer_number',
+    vehicle_energy: 'CERT_FORM.FIELD.vehicle_energy',
+    vehicle_genre: 'CERT_FORM.FIELD.vehicle_genre',
+    vehicule_usage: 'CERT_FORM.FIELD.vehicule_usage',
+    vehicle_type: 'CERT_FORM.FIELD.vehicle_type',
+    driver_licence_number: 'CERT_FORM.FIELD.driver_licence_number',
+    driver_licence_category: 'CERT_FORM.FIELD.driver_licence_category',
   };
 
   /** Retourne le libellé traduit d'un champ technique */
@@ -150,7 +314,14 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
     private translate: TranslateService
   ) { }
 
-  ngOnInit(): void { this.initForm(); this.setupPoliceCheck(); this.applyEditPermissions(); }
+  ngOnInit(): void {
+    this.initForm();
+    this.setupPoliceCheck();
+    this.applyEditPermissions();
+    this.productionForm.get('customer_type')!.valueChanges
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(() => this.updateDriverValidators());
+  }
   ngOnDestroy(): void { this.destroy$.next(); this.destroy$.complete(); }
 
   // ════════════════════════════════════════════════════════════
@@ -418,7 +589,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       customer_email: ['', [Validators.required, Validators.email]],
       customer_postal_code: [''],
       customer_type: ['TSPM', Validators.required],
-      taxpayer_number: [''],
+      taxpayer_number: ['', Validators.required],
       insured_birthdate: ['', Validators.required],
       insured_name: [''],
       insured_phone: [''],
@@ -439,13 +610,75 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       vehicle_first_registration_date: ['', Validators.required],
       vehicle_gross_weight: [''],
       vehicle_has_trailer: [false],
-      trailer_licence_plate: [''],
+      ...Object.fromEntries(this.trailerFields.map(field => [field.key,
+        field.type === 'number' ? [null, Validators.min(0)] : ['']
+      ])),
       driver_name: [''],
       driver_birthdate: [''],
       driver_licence_issued_at: [''],
       driver_permis: [''],
       driver_permis_categorie: [''],
+      driver_licence_number: [''],
+      driver_licence_category: [''],
+      vehicle_displacement: [null],
+      payload_capacity: [null],
+      civil_liability: [false],
+      vehicle_dual_control: [false],
+      vehicle_is_utility: [false],
+      vehicle_engine_type: [false],
+      insured_profession: [''],
+      insured_profession_label: [''],
+      vignette: [null],
+      prime_nette: [null],
+      prime_total: [null],
+      tva: [null],
+      code_exoneration: [null],
+      carte_rose: [null],
+      fichier_central: [null],
+      accessoires: [null],
     });
+
+    this.productionForm.get('vehicle_category')!.valueChanges
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(category => {
+        const control = this.productionForm.get('vehicle_displacement')!;
+        control.setValidators(this.requiresDisplacement(category)
+          ? [Validators.required, Validators.min(1)] : []);
+        control.updateValueAndValidity({ emitEvent: false });
+      });
+
+    this.productionForm.get('vehicle_has_trailer')!.valueChanges
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(hasTrailer => {
+        if (hasTrailer) {
+          const values = this.trailerValues(this.productionForm.getRawValue());
+          this.productionForm.patchValue({ trailer_category: values.trailer_category,
+            trailer_type: values.trailer_type }, { emitEvent: false });
+        }
+      });
+
+    this.productionForm.get('vehicle_gross_weight')!.valueChanges
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(val => this.updatePayloadCapacityValidator(val));
+  }
+
+  requiresDisplacement(category: unknown): boolean {
+    return Number(category) === 5;
+  }
+
+  isDisplacementMissing(production: ProductionRequest): boolean {
+    return this.requiresDisplacement(production.vehicle_category)
+      && !(Number(production.vehicle_displacement) >= 1);
+  }
+
+  private updatePayloadCapacityValidator(grossWeight: any): void {
+    const ctrl = this.productionForm.get('payload_capacity')!;
+    if (Number(grossWeight) > 3500) {
+      ctrl.addValidators(Validators.required);
+    } else {
+      ctrl.removeValidators(Validators.required);
+    }
+    ctrl.updateValueAndValidity({ emitEvent: false });
   }
 
   /**
@@ -473,15 +706,19 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   // ════════════════════════════════════════════════════════════
   // VÉRIFICATION POLICE
   // ════════════════════════════════════════════════════════════
+  policeSearchError = '';
+
   private setupPoliceCheck(): void {
     this.policeInput$.pipe(
       debounceTime(900),
       switchMap(policeNumber => {
         if (!policeNumber || policeNumber.trim().length < 10) { this.resetPoliceState(); return EMPTY; }
+        this.policeSearchError = '';
         this.policeStatus = 'checking';
         this.policeChecked = policeNumber.trim();
         return this.certificateService.checkPolice(policeNumber.trim()).pipe(
-          catchError(() => {
+          catchError((error) => {
+            this.policeSearchError = error?.message || error?.error?.message || '';
             // L'erreur est absorbée ici — la pipe reste vivante pour les prochaines saisies
             this.policeStatus = 'error';
             this.showPoliceDialog = false;
@@ -491,7 +728,10 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       }),
       takeUntil(this.destroy$)
     ).subscribe((response: InsuranceCertificateRequest) => {
-      const list = response?.productions ?? [];
+      console.log(response);
+      const list = (response?.productions ?? []).map(production => ({
+        ...production, ...this.trailerValues(production)
+      }));
       if (list.length === 0) {
         this.policeStatus = 'not_found'; this.foundProductions = [];
         this.showPoliceDialog = true; this.viewMode = 'form'; return;
@@ -506,6 +746,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
         this.selectedIds = new Set(list.map((_, i) => i));
       }
       this.checkExistingCerts(this.policeChecked);
+      this.refreshTrailerRc();
     });
   }
 
@@ -546,7 +787,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
             .map(({ i }) => i)
         );
       },
-      error: () => {}
+      error: () => { }
     });
   }
 
@@ -578,6 +819,22 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   // PRÉ-REMPLISSAGE
   // ════════════════════════════════════════════════════════════
   private prefillForm(data: ProductionRequest): void {
+    this.fieldErrors = {};
+    this.parsedErrors = [];
+    this.productionForm.markAsUntouched();
+    this.productionForm.markAsPristine();
+    // ── Contrôle zone ────────────────────────────────────────────
+    const zone = this.normalizeZone(data.circulation_zone);
+    if (data.circulation_zone && !this.VALID_ZONES.includes(zone)) {
+      this.showZoneDialog = true;
+      this.invalidZone = data.circulation_zone;
+      return; // ne pas charger le formulaire
+    }
+
+    // ── Contrôle Prime RC = 0 ────────────────────────────────────
+    const rc = Number(data.rc ?? 0);
+    if (rc === 0) { this.primeRcZero = true; }
+
     this.productionForm.patchValue({
       certificate_variant_code: data.certificate_variant_code || '',
       rc: data.rc || '',
@@ -604,22 +861,34 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       vehicle_type: data.vehicle_type || 'TV10',
       vehicule_usage: data.vehicule_usage || 'UV01',
       vehicle_energy: data.vehicle_energy || 'SEES',
-      vehicle_gross_weight: data.vehicle_gross_weight || '',
+      vehicle_gross_weight: data.vehicle_gross_weight ?? 0,
       nb_of_seats: data.nb_of_seats ?? null,
       fiscal_power: data.fiscal_power ?? null,
-      circulation_zone: data.circulation_zone || 'A',
+      circulation_zone: zone || 'A',
       vehicle_has_trailer: data.vehicle_has_trailer || false,
-      trailer_licence_plate: data.trailer_licence_plate || '',
+
       driver_name: data.driver_name || '',
       driver_birthdate: data.driver_birthdate || '',
       driver_licence_issued_at: data.driver_licence_issued_at || '',
       vehicle_first_registration_date: data.vehicle_first_registration_date || '',
       driver_permis_categorie: data.driver_permis_categorie || '',
       driver_permis: data.driver_permis || '',
+      driver_licence_number: data.driver_permis || '',
+      driver_licence_category: data.driver_permis_categorie || '',
       insured_code: data.insured_code || '',
       insured_profession: data.insured_profession || '',
+      insured_profession_label: data.insured_profession_label || '',
       insured_city: data.insured_city || '',
+      vehicle_displacement: data.vehicle_displacement != null ? Number(data.vehicle_displacement) : 0,
+      payload_capacity: data.payload_capacity != null ? Number(data.payload_capacity) : 0,
+      civil_liability: data.civil_liability ?? false,
+      vehicle_dual_control: data.vehicle_dual_control ?? false,
+      vehicle_is_utility: data.vehicle_is_utility ?? false,
+      vehicle_engine_type: data.vehicle_engine_type ?? false,
+      ...this.financialValues(data),
+      ...this.trailerValues(data),
     });
+    this.updatePayloadCapacityValidator(data.vehicle_gross_weight ?? 0);
   }
 
   // ════════════════════════════════════════════════════════════
@@ -654,13 +923,20 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   // SOUMISSION
   // ════════════════════════════════════════════════════════════
   onSubmit(): void {
+    if (this.preparingCertificate || this.calculatingTrailerRc || this.isSubmitting) return;
     if (this.viewMode === 'fleet') {
       if (this.selectedIds.size === 0) { alert('Veuillez sélectionner au moins un véhicule.'); return; }
-      this.prepareFleetConfirm(); return;
+      const invalidIndex = Array.from(this.selectedIds)
+        .find(index => this.isDisplacementMissing(this.foundProductions[index]));
+      if (invalidIndex !== undefined) {
+        this.expandedIndex = invalidIndex;
+        return;
+      }
+      this.refreshTrailerRc(true); return;
     }
     this.productionForm.markAllAsTouched();
     if (this.productionForm.invalid) return;
-    this.prepareSingleConfirm();
+    this.refreshTrailerRc(true);
   }
 
   private prepareSingleConfirm(): void {
@@ -673,21 +949,95 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       certificate_type: 'cima',
       productions: [{
         ...form,
+        ...this.financialValues(form),
+        ...this.trailerValues(form, true),
         insured_name: form.insured_name || form.customer_name,
         insured_phone: form.insured_phone || form.customer_phone,
         insured_email: form.insured_email || form.customer_email,
         insured_postal_code: form.insured_postal_code || form.customer_postal_code,
+        vehicle_gross_weight: form.vehicle_gross_weight != null ? Number(form.vehicle_gross_weight) : 0,
+        vehicle_displacement: form.vehicle_displacement != null ? Number(form.vehicle_displacement) : 0,
+        payload_capacity: form.payload_capacity != null ? Number(form.payload_capacity) : 0,
       }]
     };
-    this.pendingRequest = request;
-    this.confirmJsonString = JSON.stringify(request, null, 2);
-    this.showConfirmDialog = true;
+    this.prepareConfirmation(request);
+  }
+
+  private normalizeZone(raw: string | undefined | null): string {
+    return (raw ?? '').toString().trim().toUpperCase().replace('ZONE', '').replace(/\s/g, '');
+  }
+
+  private trailerValues(source: Partial<ProductionRequest>, activeOnly = false): Partial<ProductionRequest> {
+    const values: Record<string, string | number | null> = {};
+    const sharedFields = { trailer_category: 'vehicle_category', trailer_type: 'vehicle_type' } as const;
+    for (const field of this.trailerFields) {
+      let raw = source[field.key];
+      // Only category and type are shared; physical characteristics belong to the trailer.
+      if (source.vehicle_has_trailer && (raw == null || String(raw).trim() === '')
+          && field.key in sharedFields) {
+        raw = source[sharedFields[field.key as keyof typeof sharedFields]];
+      }
+      if (activeOnly && !source.vehicle_has_trailer) raw = null;
+      values[field.key] = field.type === 'number'
+        ? (raw == null || String(raw).trim() === '' ? null : Number(raw))
+        : (raw == null ? null : String(raw));
+    }
+    return values;
+  }
+
+  onFleetTrailerChange(index: number, hasTrailer: boolean): void {
+    const production = this.foundProductions[index];
+    production.vehicle_has_trailer = hasTrailer;
+    if (hasTrailer) Object.assign(production, this.trailerValues(production));
+  }
+
+  private financialValues(source: Partial<ProductionRequest>): Partial<ProductionRequest> {
+    const values: Record<string, number | string | null> = {};
+    for (const { key } of this.financialFields) {
+      const raw = source[key];
+      // Preserve zero and distinguish an absent amount from a real zero.
+      values[key] = raw == null || String(raw).trim() === '' ? null : Number(raw);
+    }
+    values['code_exoneration'] = source.code_exoneration ?? null;
+    return values;
   }
 
   private prepareFleetConfirm(): void {
     const session = this.authService.currentUserValue;
+
+    // ── Contrôle zone pour chaque véhicule sélectionné ──────────
+    for (const i of this.selectedIds) {
+      const prod = this.foundProductions[i];
+      const zone = this.normalizeZone(prod.circulation_zone);
+      if (prod.circulation_zone && !this.VALID_ZONES.includes(zone)) {
+        this.showZoneDialog = true;
+        this.invalidZone = prod.circulation_zone;
+        return;
+      }
+    }
+
+    // ── Contrôle conducteur pour Personne Physique ───────────────
+    for (const i of this.selectedIds) {
+      const prod = this.foundProductions[i];
+      if (prod.customer_type === 'TSPP') {
+        const driverOk = prod.driver_name && prod.driver_permis && prod.driver_permis_categorie && prod.driver_birthdate;
+        if (!driverOk) {
+          const msg = this.translate.instant('CERT_FORM.FLEET_DRIVER_REQUIRED_ERROR', { plate: prod.licence_plate || `#${i + 1}` });
+          this.fleetDriverError = msg;
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+      }
+    }
+
+    // ── Contrôle Prime RC = 0 ────────────────────────────────────
+    const hasZeroRc = Array.from(this.selectedIds).some(i => Number(this.foundProductions[i].rc ?? 0) === 0);
+    if (hasZeroRc) { this.primeRcZero = true; }
+
     const productions: ProductionRequest[] = Array.from(this.selectedIds).map(i => ({
       ...this.foundProductions[i],
+      ...this.financialValues(this.foundProductions[i]),
+      ...this.trailerValues(this.foundProductions[i], true),
       certificate_variant_code: this.foundProductions[i].certificate_variant_code || this.fleetVariantCode,
       // ── Champs assuré : fallback sur client si vides ───────
       insured_name: this.foundProductions[i].insured_name || this.foundProductions[i].customer_name || '',
@@ -698,11 +1048,13 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       // ── Champs avec valeur par défaut si absents ───────────
       taxpayer_number: this.foundProductions[i].taxpayer_number || '',
       vehicle_gross_weight: this.foundProductions[i].vehicle_gross_weight || 0,
+      vehicle_displacement: this.foundProductions[i].vehicle_displacement != null ? Number(this.foundProductions[i].vehicle_displacement) : 0,
+      payload_capacity: this.foundProductions[i].payload_capacity != null ? Number(this.foundProductions[i].payload_capacity) : 0,
       vehicle_genre: this.foundProductions[i].vehicle_genre || 'GV04',
       vehicle_type: this.foundProductions[i].vehicle_type || 'TV10',
       vehicule_usage: this.foundProductions[i].vehicule_usage || 'UV01',
       vehicle_energy: this.foundProductions[i].vehicle_energy || 'SEES',
-      circulation_zone: this.foundProductions[i].circulation_zone || 'A',
+      circulation_zone: this.normalizeZone(this.foundProductions[i].circulation_zone) || 'A',
       customer_type: this.foundProductions[i].customer_type || 'TSPM',
     }));
     const request: InsuranceCertificateRequest = {
@@ -711,9 +1063,47 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       certificate_type: 'cima',
       productions
     };
-    this.pendingRequest = request;
-    this.confirmJsonString = JSON.stringify(request, null, 2);
-    this.showConfirmDialog = true;
+    this.prepareConfirmation(request);
+  }
+
+  private confirmationSnapshot(): string {
+    return JSON.stringify(this.viewMode === 'fleet'
+      ? Array.from(this.selectedIds).map(index => this.foundProductions[index])
+      : this.productionForm.getRawValue());
+  }
+
+  private prepareConfirmation(request: InsuranceCertificateRequest): void {
+    if (!request.productions.some(production => production.vehicle_has_trailer)) {
+      this.pendingRequest = request;
+      this.preparedCertificateCount = request.productions.length;
+      this.confirmJsonString = JSON.stringify(request, null, 2);
+      this.showConfirmDialog = true;
+      return;
+    }
+    const version = ++this.confirmationVersion;
+    const snapshot = this.confirmationSnapshot();
+    this.pendingRequest = null;
+    this.showConfirmDialog = false;
+    this.preparingCertificate = true;
+    this.certificateService.prepareCertificateRequest(request).pipe(takeUntil(this.destroy$)).subscribe({
+      next: prepared => {
+        if (version !== this.confirmationVersion) return;
+        this.preparingCertificate = false;
+        if (snapshot !== this.confirmationSnapshot()) {
+          this.showTrailerRcError({ message: 'CERT_FORM.TRAILER_RC.CHANGED' }); return;
+        }
+        // Keep the source for server-side revalidation; the dialog shows the exact ASAC lines.
+        this.pendingRequest = request;
+        this.preparedCertificateCount = prepared.productions.length;
+        this.confirmJsonString = JSON.stringify(prepared, null, 2);
+        this.showConfirmDialog = true;
+      },
+      error: err => {
+        if (version !== this.confirmationVersion) return;
+        this.preparingCertificate = false;
+        this.showTrailerRcError(err);
+      }
+    });
   }
 
   confirmSubmit(): void {
@@ -722,42 +1112,43 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   }
 
   cancelConfirm(): void {
+    this.confirmationVersion++; this.preparingCertificate = false;
     this.showConfirmDialog = false; this.pendingRequest = null; this.confirmJsonString = '';
   }
 
- private sendRequest(request: InsuranceCertificateRequest): void {
-  this.isSubmitting = true;
-  this.clearMessages();
+  private sendRequest(request: InsuranceCertificateRequest): void {
+    this.isSubmitting = true;
+    this.clearMessages();
 
-  this.certificateService.createCertificate(request).subscribe({
-    next: (response: any) => {
-      console.log('[COMPOSANT] next() appelé, réponse :', response); // ← ajouter
-      this.isSubmitting = false;
-      this.resetForm();               // ← reset en premier (efface successResponse)
-      this.successResponse = response; // ← assigner APRÈS (sinon clearMessages l'écrase)
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    error: (err: any) => {
-      console.log('[COMPOSANT] error() appelé :', err);
-      this.isSubmitting = false;
-      this.errorResponse = err;
+    this.certificateService.createCertificate(request).subscribe({
+      next: (response: any) => {
+        console.log('[COMPOSANT] next() appelé, réponse :', response); // ← ajouter
+        this.isSubmitting = false;
+        this.resetForm();               // ← reset en premier (efface successResponse)
+        this.successResponse = response; // ← assigner APRÈS (sinon clearMessages l'écrase)
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+      error: (err: any) => {
+        console.log('[COMPOSANT] error() appelé :', err);
+        this.isSubmitting = false;
+        this.errorResponse = err;
 
-      // Clé i18n dans err.message quand le backend retourne {"status":4xx,"message":"STOCK.*","data":null}
-      const backendKey: string | undefined = err?.message;
-      if (backendKey && backendKey.startsWith('STOCK.')) {
-        const translated = this.translate.instant(backendKey);
-        this.parsedErrors = [{ field: 'stock', message: translated, icon: 'fa-box-open' }];
-        this.fieldErrors = {};
-      } else {
-        this.fieldErrors = err?.errors && !Array.isArray(err.errors) ? err.errors : {};
-        this.parsedErrors = this.parseApiErrors(err);
+        // Clé i18n dans err.message quand le backend retourne {"status":4xx,"message":"STOCK.*","data":null}
+        const backendKey: string | undefined = err?.message;
+        if (backendKey && (backendKey.startsWith('STOCK.') || backendKey.startsWith('CERT_FORM.TRAILER_RC.'))) {
+          const translated = this.translate.instant(backendKey, err?.params || {});
+          this.parsedErrors = [{ field: 'stock', message: translated, icon: 'fa-box-open' }];
+          this.fieldErrors = {};
+        } else {
+          this.fieldErrors = err?.errors && !Array.isArray(err.errors) ? err.errors : {};
+          this.parsedErrors = this.parseApiErrors(err);
+        }
+
+        console.error('[CertificateForm] Erreur brute :', JSON.stringify(err, null, 2));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-
-      console.error('[CertificateForm] Erreur brute :', JSON.stringify(err, null, 2));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  });
-}
+    });
+  }
 
   // ════════════════════════════════════════════════════════════
   // DIALOGS
@@ -776,12 +1167,34 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
 
   private clearMessages(): void {
     this.errorResponse = null; this.successResponse = null;
+    this.trailerRcVersion++; this.calculatingTrailerRc = false; this.trailerRcQuotes = {};
+    this.confirmationVersion++; this.preparingCertificate = false;
     this.fieldErrors = {}; this.parsedErrors = [];
   }
 
   dismissErrors(): void { this.errorResponse = null; this.parsedErrors = []; }
 
   isPhysique(): boolean { return this.productionForm.get('customer_type')?.value === 'TSPP'; }
+
+  private readonly DRIVER_REQUIRED_FIELDS = ['driver_name', 'driver_birthdate', 'driver_permis', 'driver_permis_categorie', 'driver_licence_issued_at'];
+
+  updateDriverValidators(): void {
+    const isPhysique = this.isPhysique();
+    for (const field of this.DRIVER_REQUIRED_FIELDS) {
+      const ctrl = this.productionForm.get(field);
+      if (!ctrl) continue;
+      if (isPhysique) {
+        ctrl.addValidators(Validators.required);
+      } else {
+        ctrl.removeValidators(Validators.required);
+      }
+      ctrl.updateValueAndValidity({ emitEvent: false });
+    }
+  }
+
+  closeZoneDialog(): void { this.showZoneDialog = false; this.invalidZone = ''; }
+  dismissPrimeRcWarning(): void { this.primeRcZero = false; }
+  dismissFleetDriverError(): void { this.fleetDriverError = ''; }
 
   isInvalid(field: string): boolean {
     const c = this.productionForm.get(field);
@@ -811,7 +1224,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       'vehicle_brand', 'vehicle_model', 'vehicle_first_registration_date',
       'nb_of_seats', 'fiscal_power'
     ];
-    return req.filter(f => !p[f]).length;
+    return req.filter(f => !p[f]).length + (this.isDisplacementMissing(p) ? 1 : 0);
   }
 
   isComplete(p: ProductionRequest): boolean { return this.getMissingCount(p) === 0; }
