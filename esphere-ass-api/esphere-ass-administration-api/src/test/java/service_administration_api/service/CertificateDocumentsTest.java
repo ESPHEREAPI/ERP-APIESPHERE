@@ -23,6 +23,7 @@ class CertificateDocumentsTest {
     @Mock ProductionPayloadRepository productionRepository;
     @Mock RestTemplate restTemplate;
     @Spy ProductionMapper mapper = new ProductionMapper();
+    @org.mockito.Mock service_administration_api.service.RcAuditService rcAudit;
     @InjectMocks CertificateService service;
 
     @Test void signedParentUsesExactLinkWithoutSharedTokenAndArchivesDocument() {

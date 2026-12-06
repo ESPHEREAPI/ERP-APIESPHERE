@@ -1,13 +1,8 @@
 package service_administration_api.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Lazy;
-import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestTemplate;
 import service_administration_api.DTO.stock.*;
 import service_administration_api.entite.pooltpv.StockAttestation;
 import service_administration_api.repository.poolTPV.MouvementStockRepository;
@@ -22,26 +17,20 @@ import java.util.stream.Collectors;
 public class StockAuditService {
 
     private final StockAttestationRepository stockRepo;
+    private final AsacOfficeStockClient officeStockClient;
+    private final service_administration_api.repository.poolTPV.Infos_AdministrateurAgencePayLoadRepository agents;
     private final MouvementStockRepository   mouvementRepo;
-    private final CertificateService         certificateService;
-    private final RestTemplate               restTemplate;
-    private final ObjectMapper               objectMapper;
 
-    @Value("${api.external.url.statistics}")
-    private String statisticsUrl;
 
     public StockAuditService(
             StockAttestationRepository stockRepo,
             MouvementStockRepository mouvementRepo,
-            @Lazy CertificateService certificateService,
-            RestTemplate restTemplate,
-            ObjectMapper objectMapper
+            AsacOfficeStockClient officeStockClient,
+            service_administration_api.repository.poolTPV.Infos_AdministrateurAgencePayLoadRepository agents
     ) {
         this.stockRepo          = stockRepo;
+        this.officeStockClient=officeStockClient;this.agents=agents;
         this.mouvementRepo      = mouvementRepo;
-        this.certificateService = certificateService;
-        this.restTemplate       = restTemplate;
-        this.objectMapper       = objectMapper;
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -52,7 +41,7 @@ public class StockAuditService {
     public StockAuditResponse getAudit(String officeCode, String username) {
 
         // 1. Données locales (Oracle)
-        List<StockAttestation> localStocks = stockRepo.findByOfficeCode(officeCode);
+        List<StockAttestation> localStocks = CimaStockPolicy.select(stockRepo.findByOfficeCode(officeCode)).stream().toList();
 
         List<MouvementStockDTO> mouvements = mouvementRepo
                 .findByOfficeCodeOrderByCreatedAtDesc(officeCode)
@@ -68,25 +57,20 @@ public class StockAuditService {
         Integer externalTotalAvailable    = null;
 
         try {
-            String token = certificateService.ensureTokenAndGet(username);
-            if (token == null) {
-                externalError = "Token indisponible — reconnectez-vous pour actualiser";
-            } else {
-                ExternalUsageResponse.ExternalUsageData externalData = fetchExternalStats(token, username);
-                if (externalData != null) {
-                    externalTotalAttributed = externalData.totalAttributed();
-                    externalTotalUsed       = externalData.totalUsed();
-                    externalTotalAvailable  = externalData.totalAvailable();
-                    externalOffice = externalData.items() == null ? null
-                            : externalData.items().stream()
-                            .filter(i -> officeCode.equals(i.officeCode()))
-                            .findFirst().orElse(null);
-                }
+            var candidates=agents.findAll().stream().filter(a->officeCode.equals(a.getOffice_code())
+                && a.getLogin()!=null && a.getLogin().equalsIgnoreCase(username)).toList();
+            service_administration_api.DTO.stock.OfficeStockSnapshot snapshot=null;
+            for(var candidate:candidates) {
+                try {snapshot=officeStockClient.fetch(officeCode,candidate.getUsername());break;}
+                catch(Exception e) {externalError=e.getMessage();}
             }
-        } catch (Exception e) {
-            log.warn("Erreur lors de l'appel aux statistiques externes [{}] : {}", officeCode, e.getMessage());
-            externalError = e.getMessage();
-        }
+            if(snapshot==null) {if(externalError==null) externalError="STOCK_CHECK.FORBIDDEN";}
+            else {
+                externalError=null;externalTotalAttributed=snapshot.delivered();externalTotalUsed=snapshot.used();externalTotalAvailable=snapshot.remaining();
+                externalOffice=new ExternalUsageResponse.ExternalOfficeUsage(snapshot.organizationCode(),snapshot.officeCode(),snapshot.officeName(),
+                    List.of(new ExternalUsageResponse.ExternalCertTypeUsage("cima",new ExternalUsageResponse.ExternalUsageDetails(snapshot.delivered(),snapshot.used(),snapshot.remaining()))));
+            }
+        } catch(Exception e) {externalError="STOCK_CHECK.UNAVAILABLE";}
 
         // 3. Construction des items de comparaison par type
         List<StockAuditItemDTO> items = buildAuditItems(localStocks, externalOffice);
@@ -122,47 +106,6 @@ public class StockAuditService {
 
     // ════════════════════════════════════════════════════════════════
     // APPEL API EXTERNE — avec retry sur 401
-    // ════════════════════════════════════════════════════════════════
-
-    private ExternalUsageResponse.ExternalUsageData fetchExternalStats(String token, String username) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.set("Authorization", "Bearer " + token);
-        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
-
-        ResponseEntity<String> response = restTemplate.exchange(
-                statisticsUrl, HttpMethod.GET, new HttpEntity<>(headers), String.class
-        );
-
-        // Token expiré → renouvellement et second essai
-        if (response.getStatusCode().value() == 401) {
-            log.warn("Token expiré pour les statistiques [{}], renouvellement...", username);
-            try {
-                String newToken = certificateService.ensureTokenAndGet(username);
-                if (newToken != null) {
-                    headers.set("Authorization", "Bearer " + newToken);
-                    response = restTemplate.exchange(
-                            statisticsUrl, HttpMethod.GET, new HttpEntity<>(headers), String.class
-                    );
-                }
-            } catch (Exception e) {
-                log.warn("Renouvellement token impossible : {}", e.getMessage());
-                return null;
-            }
-        }
-
-        if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-            try {
-                ExternalUsageResponse parsed = objectMapper.readValue(response.getBody(), ExternalUsageResponse.class);
-                return parsed != null ? parsed.data() : null;
-            } catch (Exception e) {
-                log.warn("Impossible de parser la réponse des statistiques externes : {}", e.getMessage());
-            }
-        }
-        return null;
-    }
-
-    // ════════════════════════════════════════════════════════════════
-    // CONSTRUCTION DES ITEMS DE COMPARAISON
     // ════════════════════════════════════════════════════════════════
 
     private List<StockAuditItemDTO> buildAuditItems(

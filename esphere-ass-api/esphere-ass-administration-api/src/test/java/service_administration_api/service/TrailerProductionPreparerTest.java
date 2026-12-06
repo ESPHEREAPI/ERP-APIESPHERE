@@ -118,6 +118,7 @@ class TrailerProductionPreparerTest {
         var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(rest).build();
         var service = mock(CertificateService.class, CALLS_REAL_METHODS);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "restTemplate", rest);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "rcAudit", mock(RcAuditService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "objectMapper", mapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "externalApiUrl", "https://asac.example.invalid/productions");
         org.springframework.test.util.ReflectionTestUtils.setField(service, "token_final", "TEST-TOKEN");
@@ -144,5 +145,10 @@ class TrailerProductionPreparerTest {
         verify(service).prepareCertificateRequest(input);
         verify(service).JwtLoginCertificate("TEST");
         verify(service).persistProduction(any(), eq("TEST"));
+    }
+    @Test void localAuditContextIsRemovedFromTheAsacPreparedPayload() throws Exception {
+        var request=mapper.readValue("{\"office_code\":\"BD1000\",\"organization_code\":\"117\",\"certificate_type\":\"cima\",\"rc_audit_context\":\"PRIVATE-LOCAL-CONTEXT\",\"productions\":[]}",InsuranceCertificateRequest.class);
+        assertEquals("PRIVATE-LOCAL-CONTEXT",request.rcAuditContext());
+        assertFalse(mapper.valueToTree(new TrailerProductionPreparer(mapper).prepare(request)).has("rc_audit_context"));
     }
 }

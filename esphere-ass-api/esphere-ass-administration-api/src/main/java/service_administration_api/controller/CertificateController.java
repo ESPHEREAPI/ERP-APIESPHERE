@@ -89,21 +89,27 @@ public class CertificateController {
             return stockError(HttpStatus.UNAUTHORIZED, "STOCK.UNKNOWN_USER");
         }
         String officeCode = agent.getOffice_code();
+        if(officeCode==null || !officeCode.equals(request.office_code()))
+            return stockError(HttpStatus.FORBIDDEN,"STOCK_CHECK.WRONG_OFFICE");
+        return service_administration_api.service.OfficeStockLocks.within(officeCode,()->createForOffice(username,officeCode,request));
+    }
 
+    private ResponseEntity<ProductionPayloadResponse> createForOffice(String username,String officeCode,InsuranceCertificateRequest request) {
         service.validateTrailerRc(request);
 
         int quantiteDemandee = request.productions().stream()
                 .mapToInt(production -> Boolean.TRUE.equals(production.vehicleHasTrailer()) ? 2 : 1).sum();
         List<StockAttestation> stocks = stockRepository.findByOfficeCode(officeCode);
-        for (int tentative = 0; tentative < 2 && !stockSuffisant(stocks, quantiteDemandee); tentative++) {
-            // Ne jamais rejouer la production : seules les statistiques sont rechargées.
-            stockSyncService.syncBureau(officeCode, username);
-            stocks = stockRepository.findByOfficeCode(officeCode);
+        boolean verified=false;
+        for (int tentative=0; tentative<2; tentative++) {
+            var result=stockSyncService.syncBureau(officeCode,username);
+            verified=result!=null && result.errors()==0;
+            stocks=stockRepository.findByOfficeCode(officeCode);
+            if(verified && stockSuffisant(stocks,quantiteDemandee)) break;
         }
-        if (!stockSuffisant(stocks, quantiteDemandee)) {
-            return stockError(HttpStatus.UNPROCESSABLE_ENTITY,
-                    stocks.isEmpty() ? "STOCK.NOT_INIT" : "STOCK.INSUFFICIENT");
-        }
+        if(!verified) return stockError(HttpStatus.SERVICE_UNAVAILABLE,"STOCK_CHECK.UNAVAILABLE");
+        if(!stockSuffisant(stocks,quantiteDemandee)) return stockError(HttpStatus.UNPROCESSABLE_ENTITY,
+            stocks.isEmpty()?"STOCK.NOT_INIT":"STOCK.INSUFFICIENT");
 
         // ── Production (tous les contrôles sont passés) ──────────────
         System.out.println(request);
@@ -116,9 +122,8 @@ public class CertificateController {
     }
 
     private boolean stockSuffisant(List<StockAttestation> stocks, int quantiteDemandee) {
-        return !stocks.isEmpty() && stocks.stream()
-                .mapToLong(s -> s.getQuantiteDisponible() != null ? s.getQuantiteDisponible() : 0)
-                .sum() >= quantiteDemandee;
+        return service_administration_api.service.CimaStockPolicy.select(stocks)
+                .map(stock -> stock.getQuantiteDisponible()!=null && stock.getQuantiteDisponible()>=quantiteDemandee).orElse(false);
     }
 
     /**

@@ -24,8 +24,15 @@ public record InsuranceCertificateRequest(
        // @JsonProperty("login")
        // String login,
         @JsonProperty("productions")
-    List<ProductionPayloadRequest> productions
+    List<ProductionPayloadRequest> productions,
+        @JsonProperty("rc_audit_context")
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String rcAuditContext
         ) {
+
+    public InsuranceCertificateRequest(String office, String organization, String type, List<ProductionPayloadRequest> productions) {
+        this(office, organization, type, productions, null);
+    }
 
     public InsuranceCertificateRequest withOfficeCode(String officeCode,String organization_code, String certificate_type) {
         return new InsuranceCertificateRequest(
@@ -33,7 +40,8 @@ public record InsuranceCertificateRequest(
                 this.organization_code,
                 this.certificate_type,
                // this.login,
-                this.productions
+                this.productions,
+                this.rcAuditContext
         );
     }
 }

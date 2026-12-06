@@ -142,6 +142,14 @@ public class GlobalExceptionHandler {
                 "status", 422, "message", ex.getMessage(), "params", ex.getParameters()));
     }
 
+    @ExceptionHandler(ReinstatementException.class)
+    public ResponseEntity<Map<String,Object>> handleReinstatement(ReinstatementException ex) {
+        Map<String,Object> body = new java.util.LinkedHashMap<>();
+        body.put("status",ex.getStatus()); body.put("message",ex.getMessage()); body.put("params",ex.getParameters());
+        if (ex.getDetails() != null) body.put("details",ex.getDetails());
+        return ResponseEntity.status(ex.getStatus()).body(body);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalArgument(IllegalArgumentException ex) {
         log.warn("Argument invalide : {}", ex.getMessage());

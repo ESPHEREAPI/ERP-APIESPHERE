@@ -8,7 +8,8 @@ spring:
     name: esphere-ass-microservice-admin
 
   profiles:
-    active: prod
+    # Default only: an explicit dev/prod profile must remain authoritative.
+    default: prod
 
   cloud:
     compatibility-verifier:
@@ -189,7 +190,9 @@ api:
       production:  ${api.external.base-url}/productions
       suspend:     ${api.external.base-url}/certificates/{ref}/suspend
       cancel:      ${api.external.base-url}/certificates/{ref}/cancel
+      reinstate:   ${api.external.base-url}/certificates/{ref}/reinstate
       statistics:  ${api.external.base-url}/transactions/statistics/usage
+      office-stock: ${api.external.base-url}/organizations/{organization}/stock/offices/{office}
     token: ${api.external.base-url}/auth/tokens/app-key
   compagny:
     name: "117"

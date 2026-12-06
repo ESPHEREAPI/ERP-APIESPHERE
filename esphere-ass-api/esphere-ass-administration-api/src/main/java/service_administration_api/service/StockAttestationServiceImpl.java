@@ -103,11 +103,12 @@ public class StockAttestationServiceImpl implements StockAttestationService {
         int quantite, String referenceSource, String createdBy
     ) {
         // 1. Cherche stock spécifique (type + variante)
-        StockAttestation stock = stockRepo.findByOfficeAndType(officeCode, certTypeCode, certVariantCode)
-            // 2. Remonte au stock global si absent
-            .orElseGet(() -> stockRepo.findByOfficeCodeAndCertTypeCodeIsNull(officeCode)
-                .orElseThrow(() -> new StockInsuffisantException(officeCode, certTypeCode, quantite, 0))
-            );
+        StockAttestation stock = ("cima".equalsIgnoreCase(certTypeCode)
+            ? CimaStockPolicy.select(stockRepo.lockCimaByOffice(officeCode))
+            : stockRepo.findByOfficeAndType(officeCode, certTypeCode, certVariantCode)
+                .or(() -> stockRepo.findByOfficeCodeAndCertTypeCodeIsNull(officeCode)))
+            // CIMA uses its own paired quota; other certificate types retain their existing fallback.
+            .orElseThrow(() -> new StockInsuffisantException(officeCode, certTypeCode, quantite, 0));
 
         if (!stock.peutDeduire(quantite)) {
             throw new StockInsuffisantException(
@@ -166,15 +167,15 @@ public class StockAttestationServiceImpl implements StockAttestationService {
     @Override
     @Transactional(readOnly = true)
     public List<StockAttestationDTO> getStocksParBureau(String officeCode) {
-        return stockRepo.findByOfficeCode(officeCode).stream()
-            .map(StockAttestationDTO::from)
-            .collect(Collectors.toList());
+        return CimaStockPolicy.select(stockRepo.findByOfficeCode(officeCode)).stream()
+            .map(StockAttestationDTO::from).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<StockAttestationDTO> getStocksEnAlerte() {
         return stockRepo.findStocksEnAlerte().stream()
+            .filter(s -> "cima".equalsIgnoreCase(s.getCertTypeCode()) && s.getCertVariantCode()==null)
             .map(StockAttestationDTO::from)
             .collect(Collectors.toList());
     }
@@ -183,6 +184,7 @@ public class StockAttestationServiceImpl implements StockAttestationService {
     @Transactional(readOnly = true)
     public List<StockAttestationDTO> getStocksEnAlerteParOrg(String orgCode) {
         return stockRepo.findStocksEnAlerteByOrg(orgCode).stream()
+            .filter(s -> "cima".equalsIgnoreCase(s.getCertTypeCode()) && s.getCertVariantCode()==null)
             .map(StockAttestationDTO::from)
             .collect(Collectors.toList());
     }

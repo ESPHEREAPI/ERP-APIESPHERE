@@ -26,6 +26,7 @@ class CertificateStockRetryTest {
             "BD1000", "117", "cima", List.of(mock(ProductionPayloadRequest.class)));
 
     @BeforeEach void setup() {
+        when(sync.syncBureau("BD1000", "user")).thenReturn(new StockSyncService.StockSyncResult(0,1,0,0,null));
         var agent = new Infos_AdministrateurAgencePayLoad();
         agent.setOffice_code("BD1000");
         when(agents.findByUsername("user")).thenReturn(Optional.of(agent));
@@ -34,14 +35,15 @@ class CertificateStockRetryTest {
 
     private List<StockAttestation> stock(int quantity) {
         var stock = new StockAttestation();
+        stock.setCertTypeCode("cima");
         stock.setQuantiteDisponible(quantity);
         return List.of(stock);
     }
 
-    @Test void sufficientStockDoesNotSynchronize() {
+    @Test void sufficientStockIsVerifiedBeforeIssuance() {
         when(stocks.findByOfficeCode("BD1000")).thenReturn(stock(1));
         assertEquals(201, controller.createCertificate("user", request).getStatusCode().value());
-        verifyNoInteractions(sync);
+        verify(sync).syncBureau("BD1000", "user");
         verify(service).sendAndSave(request, "user");
     }
 
@@ -54,7 +56,7 @@ class CertificateStockRetryTest {
 
     @Test void secondReloadSucceedsAfterFailedSync() {
         when(sync.syncBureau("BD1000", "user"))
-                .thenReturn(new StockSyncService.StockSyncResult(0, 0, 0, 1, "Unavailable"));
+                .thenReturn(new StockSyncService.StockSyncResult(0, 0, 0, 1, "Unavailable"), new StockSyncService.StockSyncResult(0,1,0,0,null));
         when(stocks.findByOfficeCode("BD1000")).thenReturn(List.of(), List.of(), stock(1));
         assertEquals(201, controller.createCertificate("user", request).getStatusCode().value());
         verify(sync, times(2)).syncBureau("BD1000", "user");
@@ -92,10 +94,29 @@ class CertificateStockRetryTest {
         verify(sync, times(2)).syncBureau("BD1000", "user");
         verify(service, never()).sendAndSave(any(), any());
     }
-    @Test void twoAvailableAttestationsAllowCombinedVehicleWithoutReload() {
+    @Test void twoAvailableAttestationsAllowCombinedVehicleAfterVerification() {
         when(request.productions().getFirst().vehicleHasTrailer()).thenReturn(true);
         when(stocks.findByOfficeCode("BD1000")).thenReturn(stock(2));
         assertEquals(201, controller.createCertificate("user", request).getStatusCode().value());
-        verifyNoInteractions(sync);
+        verify(sync).syncBureau("BD1000", "user");
+    }
+    @Test void failedVerificationNeverAllowsIssuanceFromAnOldPositiveLocalStock() {
+        when(sync.syncBureau("BD1000","user")).thenReturn(new StockSyncService.StockSyncResult(0,0,0,1,"STOCK_CHECK.UNAVAILABLE"));
+        when(stocks.findByOfficeCode("BD1000")).thenReturn(stock(100));
+        var result=controller.createCertificate("user",request);
+        assertEquals(503,result.getStatusCode().value());assertEquals("STOCK_CHECK.UNAVAILABLE",result.getBody().message());
+        verify(sync,times(2)).syncBureau("BD1000","user");verify(service,never()).sendAndSave(any(),any());
+    }
+    @Test void globalAndPinkCardRowsCannotMakeAnExhaustedCimaStockAvailable() {
+        var global=new StockAttestation();global.setQuantiteDisponible(82);
+        var pink=new StockAttestation();pink.setCertTypeCode("carte-rose");pink.setQuantiteDisponible(100);
+        var cima=stock(0).getFirst();when(stocks.findByOfficeCode("BD1000")).thenReturn(List.of(global,pink,cima));
+        assertEquals(422,controller.createCertificate("user",request).getStatusCode().value());
+        verify(service,never()).sendAndSave(any(),any());
+    }
+    @Test void anotherOfficeInTheRequestCannotUseThisOfficesQuota() {
+        var other=new InsuranceCertificateRequest("OTHER","117","cima",request.productions());
+        assertEquals(403,controller.createCertificate("user",other).getStatusCode().value());
+        verifyNoInteractions(sync,stocks);verify(service,never()).sendAndSave(any(),any());
     }
 }

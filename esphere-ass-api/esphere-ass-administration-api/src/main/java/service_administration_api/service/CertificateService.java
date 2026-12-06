@@ -46,6 +46,7 @@ import java.util.Enumeration;
 @Slf4j
 public class CertificateService {  // ← @Transactional retiré du niveau classe
 
+    private final RcAuditService rcAudit;
     private final RestTemplate restTemplate;
     private final ProductionPayloadRepository productionRepository;
     private final CertificateRepository certificateRepository;
@@ -74,6 +75,9 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 
     @Value("${api.external.url.suspend}")
     private String suspendApiUrl;
+
+    @Value("${api.external.url.reinstate}")
+    private String reinstateApiUrl;
 
     @Value("${api.external.url.cancel}")
     private String cancelApiUrl;
@@ -109,7 +113,8 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
             GenreVehiculeRepository genreVehiculeRepository,
             @Lazy StockAttestationService stockService,
             MotifActionRepository motifActionRepository,
-            HistoriqueActionRepository historiqueActionRepository) {
+            HistoriqueActionRepository historiqueActionRepository, RcAuditService rcAudit) {
+        this.rcAudit=rcAudit;
         this.restTemplate = restTemplate;
         this.productionRepository = productionRepository;
         this.certificateRepository = certificateRepository;
@@ -154,9 +159,10 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
                     apiTokenUrl, HttpMethod.POST, entity, String.class);
 
             log.info("Login ASAC réussi pour [{}]", infos.getUsername());
-            this.token_final = objectMapper.readTree(response.getBody()).get("token").asText();
+            String authenticatedToken = objectMapper.readTree(response.getBody()).get("token").asText();
+            this.token_final = authenticatedToken;
             this.tokenOwnerUsername = username;
-            return this.token_final;
+            return authenticatedToken;
         } catch (HttpClientErrorException | HttpServerErrorException ex) {
             log.error("Échec du login ASAC [{}] : {}", ex.getStatusCode().value(), ex.getResponseBodyAsString());
             throw new ExternalApiPayloadException(
@@ -217,7 +223,11 @@ public class CertificateService {  // ← @Transactional retiré du niveau class
 
         // ── ÉTAPE 1 : Appel API externe (hors transaction) ───────────
         // Peut lever ExternalApiPayloadException (422, 401, etc.) → propagée directement
-        ProductionPayloadResponse apiResponse = callExternalApi(prepareCertificateRequest(request), username);
+        var attempt=rcAudit.begin(request,username);
+        ProductionPayloadResponse apiResponse;
+        try { apiResponse = callExternalApi(prepareCertificateRequest(request), username); }
+        catch(RuntimeException error) { rcAudit.rejected(attempt,error); throw error; }
+        rcAudit.accepted(attempt,request,apiResponse);
 
         // ── ÉTAPES 2 & 3 : Sauvegarde en Oracle (dans sa propre transaction)
         return persistProduction(apiResponse, username);
@@ -1328,13 +1338,8 @@ private byte[] getPdfFromProduction(
                 .findByUsername(username)
                 .orElseThrow(() -> new RuntimeException(
                 "Login introuvable, veuillez contacter votre administrateur"));
-        return new InsuranceCertificateRequest(
-                infos.getOffice_code(),
-                "117",
-                "cima",
-                //"api",
-                productions
-        );
+        return rcAudit.capture(new InsuranceCertificateRequest(
+                infos.getOffice_code(), "117", "cima", productions), username);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -1400,21 +1405,7 @@ private byte[] getPdfFromProduction(
     public CertificateInfoDTO getCertificateInfo(String reference) {
         CertificatePlayLoad cert = certificateRepository.findByReference(reference)
                 .orElseThrow(() -> new CertificateNotFoundException(reference));
-        return new CertificateInfoDTO(
-                cert.getReference(),
-                cert.getPoliceNumber(),
-                cert.getLicencePlate(),
-                cert.getChassisNumber(),
-                cert.getInsuredName(),
-                cert.getInsuredPhone(),
-                cert.getCertTypeName(),
-                cert.getCertVariantName(),
-                cert.getStartsAt(),
-                cert.getEndsAt(),
-                cert.getStateName(),
-                cert.getStateLabel(),
-                cert.getOfficeCode()
-        );
+        return CertificateInfoDTO.from(cert);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -1424,12 +1415,7 @@ private byte[] getPdfFromProduction(
     public List<CertificateInfoDTO> getCertificatesByPolice(String policeNumber) {
         return certificateRepository.findByPoliceNumberIgnoreCase(policeNumber.trim())
                 .stream()
-                .map(cert -> new CertificateInfoDTO(
-                cert.getReference(), cert.getPoliceNumber(), cert.getLicencePlate(),
-                cert.getChassisNumber(), cert.getInsuredName(), cert.getInsuredPhone(),
-                cert.getCertTypeName(), cert.getCertVariantName(),
-                cert.getStartsAt(), cert.getEndsAt(),
-                cert.getStateName(), cert.getStateLabel(), cert.getOfficeCode()))
+                .map(cert -> CertificateInfoDTO.from(cert))
                 .toList();
     }
 
@@ -1466,13 +1452,7 @@ private byte[] getPdfFromProduction(
                 .orElseThrow(() -> new CertificateNotFoundException(value));
         };
 
-        return new CertificateInfoDTO(
-                cert.getReference(), cert.getPoliceNumber(), cert.getLicencePlate(),
-                cert.getChassisNumber(), cert.getInsuredName(), cert.getInsuredPhone(),
-                cert.getCertTypeName(), cert.getCertVariantName(),
-                cert.getStartsAt(), cert.getEndsAt(),
-                cert.getStateName(), cert.getStateLabel(), cert.getOfficeCode()
-        );
+        return CertificateInfoDTO.from(cert);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -1584,6 +1564,33 @@ private byte[] getPdfFromProduction(
         );
     }
 
+    /** Exactly the documented four fields. Only a rejected 401 can be retried automatically. */
+    public String requestReinstatement(String reference, service_administration_api.DTO.pooltpv.ReinstateRequest body, String username) {
+        String token;
+        // Bind this operation to its authenticated ASAC user, independent of the shared cache.
+        try { token = JwtLoginCertificate(username); }
+        catch (Exception auth) { throw new ReinstatementException(503,"AUTH_FAILED"); }
+        String url = org.springframework.web.util.UriComponentsBuilder.fromUriString(reinstateApiUrl)
+                .buildAndExpand(Map.of("ref",reference)).encode().toUriString();
+        for (int attempt=0; attempt<2; attempt++) {
+            HttpHeaders headers = new HttpHeaders(); headers.setContentType(MediaType.APPLICATION_JSON); headers.setBearerAuth(token);
+            try {
+                ResponseEntity<String> response = restTemplate.exchange(url,HttpMethod.POST,new HttpEntity<>(body,headers),String.class);
+                if (response.getStatusCode().value() != 201 || response.getBody() == null)
+                    throw new ReinstatementException(502,"INVALID_RESPONSE");
+                return response.getBody();
+            } catch (HttpClientErrorException e) {
+                if (e.getStatusCode().value() == 401 && attempt == 0) {
+                    try { token = JwtLoginCertificate(username); }
+                    catch (Exception auth) { throw new ReinstatementException(401,"AUTH_FAILED"); }
+                    continue;
+                }
+                throw e;
+            }
+        }
+        throw new ReinstatementException(401,"AUTH_FAILED");
+    }
+
     private void updateCertificateState(String reference, String typeAction) {
         certificateRepository.findByReference(reference).ifPresent(cert -> {
             switch (typeAction) {
@@ -1621,7 +1628,9 @@ private byte[] getPdfFromProduction(
 
             int updated = 0;
             for (HistoriqueAction h : latestByRef.values()) {
+                if ("MISE_VIGUEUR".equals(h.getTypeAction()) && !"REPLACED".equals(h.getStatutApres())) continue;
                 String stateName = switch (h.getTypeAction()) {
+                    case "MISE_VIGUEUR" -> "replaced";
                     case "SUSPENSION" ->
                         "suspended";
                     case "ANNULATION" ->
@@ -1636,6 +1645,7 @@ private byte[] getPdfFromProduction(
                 }
 
                 String stateLabel = switch (stateName) {
+                    case "replaced" -> "Remplacée";
                     case "suspended" ->
                         "Suspendu";
                     case "cancelled" ->

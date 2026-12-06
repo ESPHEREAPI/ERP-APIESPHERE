@@ -26,7 +26,9 @@ class AsacProfilesTest {
         assertEquals(base + "/productions", config.getProperty("api.external.url.production"));
         assertEquals(base + "/certificates/{ref}/suspend", config.getProperty("api.external.url.suspend"));
         assertEquals(base + "/certificates/{ref}/cancel", config.getProperty("api.external.url.cancel"));
+        assertEquals(base + "/certificates/{ref}/reinstate", config.getProperty("api.external.url.reinstate"));
         assertEquals(base + "/transactions/statistics/usage", config.getProperty("api.external.url.statistics"));
+        assertEquals(base + "/organizations/{organization}/stock/offices/{office}", config.getProperty("api.external.url.office-stock"));
         assertEquals(base + "/auth/tokens/app-key", config.getProperty("api.external.token"));
     }
 

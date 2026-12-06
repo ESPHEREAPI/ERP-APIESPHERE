@@ -1,0 +1,73 @@
+-- Oracle DDL commits independently: each object is guarded so a failed V22 can resume.
+-- Existing sequences, tables, indexes and reinstatement data must never be reset.
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_sequences WHERE sequence_name = 'SEQ_REINSTATEMENTS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE SEQUENCE SEQ_REINSTATEMENTS START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE';
+    END IF;
+END;
+/
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'ZEN_REINSTATEMENTS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE TABLE ZEN_REINSTATEMENTS (
+            ID NUMBER(19,0) NOT NULL,
+            ROW_VERSION NUMBER(19,0) DEFAULT 0 NOT NULL,
+            SOURCE_REFERENCE VARCHAR2(255) NOT NULL,
+            NEW_REFERENCE VARCHAR2(255),
+            ENDORSEMENT_REFERENCE VARCHAR2(255),
+            LOCAL_PRODUCTION_ID NUMBER(19,0),
+            OUTCOME VARCHAR2(20) NOT NULL,
+            CONTRACT_STARTS_AT DATE,
+            CONTRACT_ENDS_AT DATE,
+            REQUEST_JSON CLOB,
+            RESPONSE_JSON CLOB,
+            CREATED_AT TIMESTAMP NOT NULL,
+            UPDATED_AT TIMESTAMP NOT NULL,
+            CONSTRAINT PK_ZEN_REINSTATEMENTS PRIMARY KEY (ID),
+            CONSTRAINT UK_REINSTATE_SOURCE UNIQUE (SOURCE_REFERENCE)
+        )';
+    END IF;
+END;
+/
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'IX_REINSTATE_NEW_REF';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE INDEX IX_REINSTATE_NEW_REF ON ZEN_REINSTATEMENTS (NEW_REFERENCE)';
+    END IF;
+END;
+/
+
+-- Install and validate the wider check BEFORE removing the old one.
+-- This keeps type validation active even if execution stops between DDL statements.
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+      WHERE table_name = 'ZEN_MOTIFS_ACTION' AND constraint_name = 'CK_MOTIFS_TYPE_R22';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE ZEN_MOTIFS_ACTION ADD CONSTRAINT CK_MOTIFS_TYPE_R22
+            CHECK (TYPE_ACTION IN (''ANNULATION'',''SUSPENSION'',''RESILIATION'',''MISE_VIGUEUR'')) ENABLE VALIDATE';
+    END IF;
+
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+      WHERE table_name = 'ZEN_MOTIFS_ACTION' AND constraint_name = 'CK_MOTIFS_TYPE';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE ZEN_MOTIFS_ACTION DROP CONSTRAINT CK_MOTIFS_TYPE';
+    END IF;
+
+    EXECUTE IMMEDIATE 'ALTER TABLE ZEN_MOTIFS_ACTION RENAME CONSTRAINT CK_MOTIFS_TYPE_R22 TO CK_MOTIFS_TYPE';
+END;
+/
+
+INSERT INTO ZEN_MOTIFS_ACTION (CODE, TYPE_ACTION, LIBELLE, ACTIF)
+ SELECT 'MV001', 'MISE_VIGUEUR', 'Remise en vigueur', 1 FROM DUAL
+ WHERE NOT EXISTS (SELECT 1 FROM ZEN_MOTIFS_ACTION WHERE CODE='MV001');

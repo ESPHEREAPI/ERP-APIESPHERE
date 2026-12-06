@@ -9,6 +9,10 @@ import java.util.List;
 import java.util.Optional;
 
 public interface StockAttestationRepository extends JpaRepository<StockAttestation, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM StockAttestation s WHERE s.officeCode = :office AND LOWER(TRIM(s.certTypeCode)) = 'cima' AND s.certVariantCode IS NULL")
+    List<StockAttestation> lockCimaByOffice(@Param("office") String office);
+
 
     /** Stock spécifique (officeCode + type + variante). */
     @Query("""

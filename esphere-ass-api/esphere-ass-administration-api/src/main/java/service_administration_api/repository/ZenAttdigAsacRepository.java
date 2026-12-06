@@ -639,7 +639,7 @@ public interface ZenAttdigAsacRepository extends JpaRepository<ZenAttdigAsac, St
                           nvl(NVL (a.regicomm, a.numepate),a.numpieid) AS TAXPAYER_NUMBER,
                           r.poidvehi AS VEHICLE_GROSS_WEIGHT,
                           r.cylivehi AS CYLINDREE,
-                          CAST(NULL AS NUMBER) AS PAYLOAD_CAPACITY,
+                          r.poidvehi AS PAYLOAD_CAPACITY,
                           (SELECT CASE WHEN NVL(valenume, 0) > 0 THEN 1 ELSE 0 END
                              FROM risque_caract
                             WHERE     codeinte = q.codeinte
@@ -726,7 +726,6 @@ public interface ZenAttdigAsacRepository extends JpaRepository<ZenAttdigAsac, St
                                     numepoli,
                                     coderisq,
                                     AVENMODI,
-                                    numeaven,
                                     MAX (numechas) AS numechas,
                                     MAX (numeimma) AS numeimma,
                                     MAX (nombplac) AS nombplac,
@@ -754,23 +753,20 @@ public interface ZenAttdigAsacRepository extends JpaRepository<ZenAttdigAsac, St
                                     MAX (marqremo) MARQUE_REMO,
                                     MAX (TYPEREMO) TYPE_REMORQUE,
                                     MAX (ANNEREMO) ANNE_REMORQUE,
-                                    -- Temporary business rule: CHAUTIRE supplies both trailer weights.
+                                    -- Confirmed business rule: CHAUTIRE supplies both trailer weights.
                                     MAX (CHAUTIRE) POIDS_REMORQUE,
                                     MAX (CHAUTIRE) CHARGE_UTILE_REMORQUE,
                                     MAX (NVL (matiinfl, 'N')) REMORQUE_MATIERE_INFLAMMABLE -- ¿ ajouté ici
-                               FROM hist_risque
+                               FROM risque
                               WHERE codeinte = :codeinte
                                 AND numepoli = :numepoli
                            GROUP BY codeinte,
                                     numepoli,
                                     coderisq,
-                                    numeaven,
                                     AVENMODI) hr
                              ON     hr.codeinte = q.codeinte
                                 AND hr.numepoli = q.numepoli
                                 AND hr.coderisq = q.coderisq
-                                AND NVL (q.numeaven, 0) BETWEEN NVL (hr.avenmodi, 0)
-                                                            AND NVL (hr.numeaven, 0) - 1
                           -- ¿ JOIN assure
                           JOIN assure a ON a.codeassu = q.codeassu
                           -- ¿ JOIN genre_auto
@@ -800,7 +796,11 @@ public interface ZenAttdigAsacRepository extends JpaRepository<ZenAttdigAsac, St
                                     AND ((:numeaven IS NULL AND NVL(numeaven, 0) = 0)
                                          OR numeaven = :numeaven)
                                     AND codecate BETWEEN 1010 AND 1114
-                                    AND sortquit = 1
+                                    AND (sortquit = 1
+                                         OR (sortquit = 0 AND f.codeinte = 1017)
+                                         OR (sortquit = 0 AND (SELECT flag_imp
+                                                                FROM zen_quittance
+                                                               WHERE numequit = f.numequit) = 'O'))
                            GROUP BY codeinte,
                                     numepoli,
                                     coderisq,
