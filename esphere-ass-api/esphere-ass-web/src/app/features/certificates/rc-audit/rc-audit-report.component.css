@@ -1,0 +1,23 @@
+.rc-audit-report { background:#fff; color:#243444; }
+.rc-audit-report h1 { font-size:1.65rem; margin:.4rem 0; }
+.rc-audit-report h2 { font-size:1.1rem; font-weight:700; margin-top:1.5rem; }
+.rc-audit-report thead { background:#edf3f9; }
+.rc-audit-report .rc-totals strong { font-size:1.65rem; }
+.rc-audit-report pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.85rem; }
+.rc-audit-report td { vertical-align:top; overflow-wrap:anywhere; }
+@page rc-audit { size:A4 landscape; margin:12mm; }
+@media print {
+  body:has(app-rc-audit-report) app-content-header,
+  body:has(app-rc-audit-report) .main-sidebar, body:has(app-rc-audit-report) .main-header,
+  body:has(app-rc-audit-report) .main-footer, body:has(app-rc-audit-report) app-control-sidebar,
+  body:has(app-rc-audit-report) app-stock-notice { display:none!important; }
+  body:has(app-rc-audit-report) .content-wrapper { margin:0!important; padding:0!important; background:#fff!important; }
+  .rc-audit-report { page:rc-audit; padding:0!important; font-size:9pt; }
+  .rc-audit-report .no-print { display:none!important; }
+  .rc-audit-report .table-responsive { overflow:visible!important; }
+  .rc-audit-report .card { box-shadow:none!important; }
+  .rc-audit-report .rc-totals { display:flex; }
+  .rc-audit-report .rc-totals>div { width:33.333%; }
+  .rc-audit-report thead { display:table-header-group; }
+  .rc-audit-report tr, .rc-audit-report .rc-totals, .rc-audit-report article { break-inside:avoid; }
+}

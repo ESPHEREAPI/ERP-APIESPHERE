@@ -1,0 +1,118 @@
+<section class="content-header"><div class="container-fluid"><h1>{{ (historyOnly ? 'REINSTATE.HISTORY_TITLE' : 'REINSTATE.TITLE') | translate }}</h1></div></section>
+<section class="content"><div class="container-fluid">
+  <div class="alert alert-danger" role="alert" *ngIf="errorMsg">
+    <i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>{{ errorMsg | translate:errorParams }}
+    <ul class="mb-0 mt-2" *ngIf="fieldErrors.length"><li *ngFor="let error of fieldErrors"><strong>{{ error.key | translate }} :</strong> {{ error.detail }}</li></ul>
+  </div>
+  <div class="alert alert-success" role="status" *ngIf="success">
+    <strong>{{ 'REINSTATE.SUCCESS' | translate }}</strong>
+    <div>{{ 'REINSTATE.NEW_REFERENCE' | translate }} : <strong>{{ success.data?.certificate?.reference }}</strong></div>
+    <div>{{ 'REINSTATE.ENDORSEMENT_REFERENCE' | translate }} : {{ success.data?.endorsement?.reference }}</div>
+    <button type="button" class="btn btn-success btn-sm mt-2" *ngIf="success.local_production_id" (click)="openIssuedPreview()" [disabled]="loadingPreview">
+      <i class="fas fa-eye mr-1" aria-hidden="true"></i>{{ 'REINSTATE.VIEW_NEW' | translate }}
+    </button>
+    <a routerLink="/certificates" class="btn btn-outline-success btn-sm mt-2 ml-2">{{ 'REINSTATE.PRODUCTIONS' | translate }}</a>
+  </div>
+  <div class="card card-success card-outline" *ngIf="!historyOnly">
+    <div class="card-header"><h3 class="card-title"><i class="fas fa-play-circle mr-2" aria-hidden="true"></i>{{ 'REINSTATE.FORM_TITLE' | translate }}</h3></div>
+    <div class="card-body">
+      <p class="text-muted">{{ 'REINSTATE.INTRO' | translate }}</p>
+      <div class="row">
+        <div class="col-md-3 form-group"><label for="reinstate-search-type">{{ 'SEARCH.TYPE' | translate }}</label>
+          <select id="reinstate-search-type" class="form-control" [(ngModel)]="searchType" (ngModelChange)="onSearchTypeChange()" [disabled]="isLoading">
+            <option value="REFERENCE">{{ 'SEARCH.BY_REFERENCE' | translate }}</option><option value="POLICE">{{ 'SEARCH.BY_POLICE' | translate }}</option><option value="PLATE">{{ 'SEARCH.BY_PLATE' | translate }}</option>
+          </select>
+        </div>
+        <div class="form-group" [ngClass]="searchType==='POLICE'?'col-md-5':'col-md-9'">
+          <label for="reinstate-search-value">{{ (searchType==='REFERENCE' ? 'REINSTATE.REFERENCE' : searchType==='POLICE' ? 'SEARCH.POLICE_LABEL' : 'SEARCH.PLATE_LABEL') | translate }}</label>
+          <div class="input-group"><input id="reinstate-search-value" type="text" class="form-control" [(ngModel)]="searchValue" (input)="onSearchInput()" [disabled]="isLoading" autocomplete="off">
+            <div class="input-group-append"><span class="input-group-text"><i class="fas" [class.fa-spinner]="isSearching" [class.fa-spin]="isSearching" [class.fa-search]="!isSearching" aria-hidden="true"></i></span></div>
+          </div>
+        </div>
+        <div class="col-md-4 form-group" *ngIf="searchType==='POLICE'"><label for="reinstate-plate">{{ 'SEARCH.PLATE_FLEET' | translate }}</label>
+          <input id="reinstate-plate" type="text" class="form-control" [(ngModel)]="plateValue" (input)="onSearchInput()" [disabled]="isLoading">
+        </div>
+      </div>
+      <div class="table-responsive" *ngIf="fleetCerts.length">
+        <p>{{ 'REINSTATE.SELECT_FLEET' | translate:{ count:fleetCerts.length } }}</p>
+        <table class="table table-sm table-hover reinstatement-search-table"><thead><tr><th>{{ 'REINSTATE.REFERENCE' | translate }}</th><th>{{ 'REINSTATE.PLATE' | translate }}</th><th>{{ 'REINSTATE.INSURED' | translate }}</th><th>{{ 'REINSTATE.VALIDITY' | translate }}</th><th>{{ 'REINSTATE.STATE' | translate }}</th></tr></thead>
+          <tbody><tr *ngFor="let cert of fleetCerts" (click)="selectFromFleet(cert)" (keydown.enter)="selectFromFleet(cert)" [attr.tabindex]="isSuspended(cert)?0:-1" [attr.aria-disabled]="!isSuspended(cert)">
+            <td>{{ cert.reference }}</td><td>{{ cert.licencePlate }}</td><td>{{ cert.insuredName }}</td><td>{{ cert.startsAt }} → {{ cert.endsAt }}</td><td>{{ cert.stateLabel || cert.stateName }}</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <div *ngIf="previewCert" class="card card-outline card-info mt-2" data-testid="reinstate-preview">
+        <div class="card-body py-3"><div class="row">
+          <div class="col-md-4"><small class="text-muted d-block">{{ 'REINSTATE.REFERENCE' | translate }}</small><strong>{{ previewCert.reference }}</strong></div>
+          <div class="col-md-4"><small class="text-muted d-block">{{ 'REINSTATE.PLATE' | translate }}</small><strong>{{ previewCert.licencePlate }}</strong></div>
+          <div class="col-md-4"><small class="text-muted d-block">{{ 'REINSTATE.INSURED' | translate }}</small>{{ previewCert.insuredName }}</div>
+          <div class="col-md-4 mt-2"><small class="text-muted d-block">{{ 'REINSTATE.POLICE' | translate }}</small>{{ previewCert.policeNumber }}</div>
+          <div class="col-md-4 mt-2"><small class="text-muted d-block">{{ 'REINSTATE.CHASSIS' | translate }}</small>{{ previewCert.chassisNumber }}</div>
+          <div class="col-md-4 mt-2"><small class="text-muted d-block">{{ 'REINSTATE.STATE' | translate }}</small>{{ previewCert.stateLabel || previewCert.stateName }}</div>
+          <div class="col-md-6 mt-3" data-testid="reinstate-issuer-office"><small class="text-muted d-block">{{ 'REINSTATE.ISSUING_OFFICE' | translate }}</small>
+            <strong>{{ previewCert.officeName || previewCert.officeCode || ('REINSTATE.NOT_PROVIDED' | translate) }}</strong>
+            <span class="text-muted ml-2" *ngIf="previewCert.officeName && previewCert.officeCode">({{ previewCert.officeCode }})</span>
+          </div>
+          <div class="col-md-6 mt-3" data-testid="reinstate-issuer-producer"><small class="text-muted d-block">{{ 'REINSTATE.ISSUING_PRODUCER' | translate }}</small>
+            <strong>{{ previewCert.producerName || previewCert.producerCode || ('REINSTATE.NOT_PROVIDED' | translate) }}</strong>
+            <span class="text-muted ml-2" *ngIf="previewCert.producerName && previewCert.producerCode">({{ previewCert.producerCode }})</span>
+          </div>
+        </div></div>
+      </div>
+      <p class="text-muted" *ngIf="isLoadingInfo" role="status"><i class="fas fa-spinner fa-spin mr-2" aria-hidden="true"></i>{{ 'REINSTATE.CHECKING' | translate }}</p>
+      <ng-container *ngIf="context?.window as window">
+        <div class="reinstatement-date-range mb-3" data-testid="reinstate-date-window">
+          <div>{{ 'REINSTATE.ORIGINAL_ENDS' | translate }} : <strong>{{ window.currentEndsAt | date:'dd/MM/yyyy' }}</strong></div>
+          <div>{{ 'REINSTATE.SUSPENDED_SINCE' | translate }} : {{ window.suspendedAt | date:'dd/MM/yyyy' }} — {{ 'REINSTATE.DAYS' | translate:{ days:window.suspensionDays } }}</div>
+          <div>{{ 'REINSTATE.ALLOWED_ENDS' | translate }} : <strong>{{ window.minEndsAt | date:'dd/MM/yyyy' }} → {{ window.maxEndsAt | date:'dd/MM/yyyy' }}</strong></div>
+          <small>{{ (dateLocked ? 'REINSTATE.WITHIN_28' : 'REINSTATE.AFTER_28') | translate }}</small>
+        </div>
+        <div class="row">
+          <div class="col-md-3 form-group"><label for="reinstate-ends-at">{{ 'REINSTATE.ENDS_AT' | translate }}</label>
+            <input id="reinstate-ends-at" type="date" class="form-control" [(ngModel)]="endsAt" [min]="window.minEndsAt" [max]="window.maxEndsAt" [disabled]="dateLocked || isLoading || !context.allowed">
+          </div>
+          <div class="col-md-3 form-group"><label for="reinstate-net">{{ 'REINSTATE.NET_PREMIUM' | translate }}</label>
+            <input id="reinstate-net" type="number" min="0" class="form-control" [(ngModel)]="netPremium" [disabled]="!context.canEditPremiums || isLoading || !context.allowed">
+          </div>
+          <div class="col-md-3 form-group"><label for="reinstate-total">{{ 'REINSTATE.TOTAL_PREMIUM' | translate }}</label>
+            <input id="reinstate-total" type="number" min="0" class="form-control" [(ngModel)]="totalPremium" [disabled]="!context.canEditPremiums || isLoading || !context.allowed">
+          </div>
+          <div class="col-md-3 form-group"><label for="reinstate-vat">{{ 'REINSTATE.VAT' | translate }}</label>
+            <input id="reinstate-vat" type="number" min="0" class="form-control" [(ngModel)]="vat" [disabled]="!context.canEditPremiums || isLoading || !context.allowed">
+          </div>
+        </div>
+        <p class="text-muted"><i class="fas fa-info-circle mr-1" aria-hidden="true"></i>{{ 'REINSTATE.NO_RC' | translate }}</p>
+      </ng-container>
+      <button type="button" class="btn btn-success" (click)="openConfirm()" [disabled]="!canSubmit || isLoading" data-testid="reinstate-submit"><i class="fas fa-play mr-2" aria-hidden="true"></i>{{ 'REINSTATE.SUBMIT' | translate }}</button>
+    </div>
+  </div>
+  <div class="card card-outline card-secondary">
+    <div class="card-header"><h3 class="card-title"><i class="fas fa-history mr-2" aria-hidden="true"></i>{{ 'REINSTATE.HISTORY_TITLE' | translate }}</h3></div>
+    <div class="card-body">
+      <div class="alert alert-warning" *ngIf="historyError">{{ historyError | translate }}</div>
+      <input type="search" class="form-control mb-3" [(ngModel)]="histFilter" [placeholder]="'REINSTATE.HISTORY_FILTER' | translate" [attr.aria-label]="'REINSTATE.HISTORY_FILTER' | translate">
+      <div class="table-responsive"><table class="table table-sm table-striped"><thead><tr><th>{{ 'REINSTATE.ACTION_DATE' | translate }}</th><th>{{ 'REINSTATE.REFERENCE' | translate }}</th><th>{{ 'REINSTATE.EXECUTED_BY' | translate }}</th><th>{{ 'REINSTATE.RESULT' | translate }}</th></tr></thead>
+        <tbody><tr *ngFor="let row of filteredHistorique"><td>{{ row.dateAction | date:'dd/MM/yyyy HH:mm' }}</td><td>{{ row.certificateReference }}</td><td>{{ row.usernameExecutant }}</td><td>{{ (row.statutApres==='REPLACED' ? 'REINSTATE.HISTORY_SUCCESS' : 'REINSTATE.HISTORY_FAILED') | translate }}</td></tr>
+          <tr *ngIf="!filteredHistorique.length"><td colspan="4" class="text-muted text-center">{{ 'REINSTATE.HISTORY_EMPTY' | translate }}</td></tr>
+        </tbody></table></div>
+    </div>
+  </div>
+</div></section>
+<div class="reinstatement-confirm" *ngIf="isConfirming" role="dialog" aria-modal="true" aria-labelledby="reinstate-confirm-title">
+  <div class="card"><div class="card-header bg-success"><h5 id="reinstate-confirm-title" class="mb-0">{{ 'REINSTATE.CONFIRM_TITLE' | translate }}</h5></div>
+    <div class="card-body">
+      <p>{{ 'REINSTATE.CONFIRM_TEXT' | translate }}</p>
+      <dl class="row mb-0"><dt class="col-sm-5">{{ 'REINSTATE.REFERENCE' | translate }}</dt><dd class="col-sm-7">{{ resolvedReference }}</dd>
+        <dt class="col-sm-5">{{ 'REINSTATE.PLATE' | translate }}</dt><dd class="col-sm-7">{{ previewCert?.licencePlate }}</dd>
+        <dt class="col-sm-5">{{ 'REINSTATE.ENDS_AT' | translate }}</dt><dd class="col-sm-7">{{ endsAt | date:'dd/MM/yyyy' }}</dd>
+        <dt class="col-sm-5">{{ 'REINSTATE.NET_PREMIUM' | translate }}</dt><dd class="col-sm-7">{{ netPremium | number:'1.0-2' }}</dd>
+        <dt class="col-sm-5">{{ 'REINSTATE.TOTAL_PREMIUM' | translate }}</dt><dd class="col-sm-7">{{ totalPremium | number:'1.0-2' }}</dd>
+        <dt class="col-sm-5">{{ 'REINSTATE.VAT' | translate }}</dt><dd class="col-sm-7">{{ vat | number:'1.0-2' }}</dd>
+      </dl>
+    </div>
+    <div class="card-footer text-right"><button type="button" class="btn btn-secondary mr-2" (click)="cancelConfirm()" [disabled]="isLoading">{{ 'REINSTATE.BACK' | translate }}</button>
+      <button type="button" class="btn btn-success" (click)="confirm()" [disabled]="!canSubmit || isLoading"><i class="fas fa-spinner fa-spin mr-1" *ngIf="isLoading" aria-hidden="true"></i>{{ 'REINSTATE.CONFIRM' | translate }}</button>
+    </div>
+  </div>
+</div>
+<app-certificate-preview *ngIf="showPreview && issuedPreview" [production]="issuedPreview" (closed)="showPreview=false"></app-certificate-preview>

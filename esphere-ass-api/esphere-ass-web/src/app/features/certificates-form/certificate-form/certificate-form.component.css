@@ -749,3 +749,17 @@ select.form-control:disabled {
   .api-error-item { flex-wrap: wrap; }
   .api-error-field-message { font-size: 0.82rem; }
 }
+.policy-stock-dialog-overlay{position:fixed;inset:0;z-index:1070;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:1rem}
+.policy-stock-dialog-overlay>.card{width:min(100%,48rem);max-height:90vh;overflow:auto;margin:0;border-radius:.65rem;box-shadow:0 1rem 3rem #0005}
+.policy-stock-dialog-overlay .card-title{font-size:1.2rem}
+
+.policy-stock-dialog-overlay .policy-stock-danger>.card-header{background:#dc3545;color:#fff;border-bottom-color:#b02a37}
+.policy-stock-dialog-overlay .policy-stock-danger .card-title{color:#fff}
+.policy-stock-dialog-overlay .policy-stock-danger .alert-danger{color:#842029;background:#f8d7da;border-color:#f1aeb5;line-height:1.6}
+
+/* Boolean information replaces switches in consultation mode. */
+.consultation-switch { padding-left: 0 !important; }
+.consultation-switch .custom-control-label { cursor: default; }
+.consultation-switch .custom-control-input:disabled ~ .custom-control-label { color: inherit; }
+.consultation-switch .custom-control-label::before,
+.consultation-switch .custom-control-label::after { display: none; }

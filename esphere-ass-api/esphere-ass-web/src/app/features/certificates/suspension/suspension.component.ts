@@ -80,6 +80,9 @@ export class SuspensionComponent implements OnInit, OnDestroy {
     this.previewCert  = null;
     this.fleetCerts   = [];
     this.previewError = '';
+    this.errorMsg = ''; this.infoError = ''; this.successMsg = '';
+    this.isConfirming = false; this.certInfo = null;
+    this.isSearching = false;
     this.resolvedReference = '';
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     const val = this.searchValue.trim();
@@ -114,9 +117,13 @@ export class SuspensionComponent implements OnInit, OnDestroy {
     }, 600);
   }
 
+  private certificateState(cert: CertInfo): string {
+    return (cert.stateName || cert.stateLabel || '').trim().toLowerCase();
+  }
+
   isBlocked(cert: CertInfo): boolean {
-    const s = (cert.stateName ?? '').toLowerCase();
-    return s === 'suspended' || s === 'cancelled' || s === 'terminated';
+    return ['suspended', 'suspendu', 'cancelled', 'annulé', 'annulée',
+      'terminated', 'résilié', 'résiliée', 'replaced', 'remplacé', 'remplacée'].includes(this.certificateState(cert));
   }
 
   selectFromFleet(cert: CertInfo): void {
@@ -128,26 +135,22 @@ export class SuspensionComponent implements OnInit, OnDestroy {
   }
 
   get stateWarning(): string {
-    const state = (this.previewCert?.stateLabel ?? '').toLowerCase();
-    if (state.includes('suspendu') || state.includes('suspended')) return 'SUSPENSION.ALREADY_SUSPENDED';
-    return '';
+    if (!this.previewCert || !this.isBlocked(this.previewCert)) return '';
+    return ['suspended', 'suspendu'].includes(this.certificateState(this.previewCert))
+      ? 'SUSPENSION.ALREADY_SUSPENDED' : 'SUSPENSION.STATE_BLOCKED';
   }
 
   get filteredHistorique(): any[] {
-    if (!this.histFilter.trim()) return this.historique;
-    const f = this.histFilter.toLowerCase();
-    return this.historique.filter(h =>
-      h.certificateReference?.toLowerCase().includes(f) ||
-      h.motifLibelle?.toLowerCase().includes(f) ||
-      h.usernameExecutant?.toLowerCase().includes(f)
-    );
+    const term = this.histFilter.trim().toLowerCase();
+    return this.historique.filter(row => !term ||
+      [row.certificateReference, row.motifLibelle, row.usernameExecutant]
+        .some(value => value?.toLowerCase().includes(term)));
   }
 
   get canSubmit(): boolean {
-    if (!this.motifCode) return false;
-    if (!this.searchValue.trim()) return false;
-    if (this.searchType === 'POLICE' && !this.plateValue.trim() && !this.resolvedReference) return false;
-    return true;
+    return !!this.motifCode && !!this.searchValue.trim() && !!this.resolvedReference
+      && !!this.previewCert && this.previewCert.reference === this.resolvedReference
+      && !this.isBlocked(this.previewCert) && !this.isSearching && !this.isLoadingInfo && !this.isLoading;
   }
 
   openConfirm(): void {
@@ -183,7 +186,7 @@ export class SuspensionComponent implements OnInit, OnDestroy {
   cancelConfirm(): void { this.isConfirming = false; }
 
   confirm(): void {
-    if (!this.resolvedReference) return;
+    if (!this.isConfirming || !this.canSubmit) return;
     this.isLoading = true;
     this.certService.suspendCertificate(this.resolvedReference, this.motifCode).subscribe({
       next: () => {

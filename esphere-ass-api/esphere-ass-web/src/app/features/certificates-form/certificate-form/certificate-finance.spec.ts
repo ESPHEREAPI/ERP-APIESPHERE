@@ -8,11 +8,21 @@ describe('Données financières des attestations', () => {
     code_exoneration: '001', carte_rose: 500, fichier_central: 100, accessoires: 500 };
   beforeEach(() => {
     component = new CertificateFormComponent(new FormBuilder(), { prepareCertificateRequest: (request: any) => of(request) } as any,
-      { currentUserValue: { agencyCode: 'BD1000', canEdit: true } } as any, {} as any);
+      { currentUserValue: { agencyCode: 'BD1000', canEdit: true } } as any, {} as any, {} as any);
     component.initForm();
   });
   afterEach(() => component.ngOnDestroy());
 
+  it('conserves the server audit context through RC corrections and source fleet selection',()=>{
+    (component as any).rcAuditContext='SERVER-CONTEXT';
+    (component as any).prefillForm({rc:110802});component.productionForm.get('rc')!.setValue(246777);
+    (component as any).prepareSingleConfirm();expect(component.pendingRequest!.rc_audit_context).toBe('SERVER-CONTEXT');
+    expect(component.confirmJsonString).not.toContain('SERVER-CONTEXT');
+    component.foundProductions=[{rc:110802,licence_plate:'A'},{rc:246777,licence_plate:'B'}] as any;
+    component.selectedIds=new Set([1]);(component as any).prepareFleetConfirm();
+    expect(component.pendingRequest!.rc_audit_context).toBe('SERVER-CONTEXT');expect(component.pendingRequest!.productions[0].licence_plate).toBe('B');
+    (component as any).resetPoliceState();(component as any).prepareSingleConfirm();expect(component.pendingRequest!.rc_audit_context).toBeUndefined();
+  });
   it('conserve les quatre interrupteurs au pre remplissage et a la soumission meme desactives', () => {
     const flags = { civil_liability: true, vehicle_dual_control: false, vehicle_is_utility: true, vehicle_engine_type: false };
     (component as any).prefillForm({ ...flags, rc: 1000 });

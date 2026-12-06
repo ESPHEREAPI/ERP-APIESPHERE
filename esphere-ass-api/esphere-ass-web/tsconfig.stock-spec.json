@@ -1,0 +1,6 @@
+{
+  "extends":"./tsconfig.spec.json",
+  "include":["src/**/*.d.ts","src/app/core/services/stock-monitor.service.spec.ts",
+    "src/app/shared/stock-notice/stock-notice.component.spec.ts",
+    "src/app/features/dashboard-payload/dashboard-payload/dashboard-documents.spec.ts"]
+}

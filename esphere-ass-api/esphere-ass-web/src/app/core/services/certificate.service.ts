@@ -254,6 +254,18 @@ export class CertificateService {
   // ════════════════════════════════════════════════════════════════
   // SUSPENSION
   // ════════════════════════════════════════════════════════════════
+  getReinstatementContext(reference: string): Observable<any> {
+    const username = this.authService.getUserFromStorage()?.userapiasac ?? '';
+    return this.http.get<any>(`${this.apiUrl}/${encodeURIComponent(reference)}/reinstate/context`, { params: { username } })
+      .pipe(catchError(err => throwError(() => err.error || err)));
+  }
+
+  reinstateCertificate(reference: string, body: { ends_at: string; net_premium: number; total_premium: number; vat: number }): Observable<any> {
+    const username = this.authService.getUserFromStorage()?.userapiasac ?? '';
+    return this.http.post<any>(`${this.apiUrl}/${encodeURIComponent(reference)}/reinstate`, body, { params: { username } })
+      .pipe(catchError(err => throwError(() => err.error || err)));
+  }
+
   suspendCertificate(reference: string, motifCode: string): Observable<any> {
     const username = this.authService.getUserFromStorage()?.userapiasac ?? '';
     return this.http.post<any>(`${this.apiUrl}/${reference}/suspend?username=${encodeURIComponent(username)}`,

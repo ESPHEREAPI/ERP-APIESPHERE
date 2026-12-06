@@ -1,4 +1,5 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { TranslatePipe } from '@ngx-translate/core';
 import { UserSession } from '../../../core/model/user-session';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -17,7 +18,10 @@ import { RouterModule } from '@angular/router';
   templateUrl: './dashboard-payload.component.html',
   styleUrl: './dashboard-payload.component.css'
 })
-export class DashboardPayloadComponent implements OnInit {
+export class DashboardPayloadComponent implements OnInit, OnDestroy {
+  stockVerified=false;
+  stockUsed:number|null=null;
+  private stockUpdates?:Subscription;
 
   session: UserSession | null = null;
   isLoading = true;
@@ -87,7 +91,19 @@ export class DashboardPayloadComponent implements OnInit {
     this.session = this.authService.currentUserValue;
     this.loadDashboardData();
     this.loadStockData();
+    if(this.stockService.currentOffice$) this.stockUpdates=this.stockService.currentOffice$.subscribe(stock=>{
+      if(!stock || stock.officeCode!==this.session?.agencyCode) {this.stockVerified=false;return;}
+      this.stockVerified=stock.verified;
+      this.stockUsed=stock.verified?stock.used:null;
+      if(stock.verified) {
+        this.stats.stockRemaining=stock.remaining??0;
+        this.stats.cimaCerts=this.stats.stockRemaining;this.stats.carteRoseCerts=this.stats.stockRemaining;
+        this.stats.stockPercent=stock.delivered ? Math.round(100*(stock.used??0)/stock.delivered) : 0;
+      }
+    });
   }
+
+  ngOnDestroy():void {this.stockUpdates?.unsubscribe();}
 
   loadStockData(): void {
     const officeCode = this.session?.agencyCode;
@@ -95,15 +111,14 @@ export class DashboardPayloadComponent implements OnInit {
 
     this.stockService.getStocksParBureau(officeCode).subscribe({
       next: (res) => {
+        if(this.stockVerified) return;
         const stocks = res.data ?? [];
-        this.stats.cimaCerts = stocks.filter(s => s.certTypeCode === 'cima')
-          .reduce((sum, s) => sum + (s.quantiteDisponible ?? 0), 0);
-        this.stats.carteRoseCerts = stocks.filter(s => s.certTypeCode === 'carte-rose')
-          .reduce((sum, s) => sum + (s.quantiteDisponible ?? 0), 0);
-
-        const totalDisponible = stocks.reduce((sum, s) => sum + s.quantiteDisponible, 0);
-        const totalConsomme = stocks.reduce((sum, s) => sum + s.quantiteTotalConsommee, 0);
-        const totalApprovisionne = stocks.reduce((sum, s) => sum + s.quantiteTotaleApprovisionnee, 0);
+        const cima=stocks.filter(s=>s.certTypeCode?.toLowerCase()==='cima');
+        const totalDisponible=cima.reduce((sum,s)=>sum+(s.quantiteDisponible??0),0);
+        const totalConsomme=cima.reduce((sum,s)=>sum+(s.quantiteTotalConsommee??0),0);
+        const totalApprovisionne=cima.reduce((sum,s)=>sum+(s.quantiteTotaleApprovisionnee??0),0);
+        this.stats.cimaCerts=totalDisponible;
+        this.stats.carteRoseCerts=totalDisponible;
 
         this.stats.stockRemaining = totalDisponible;
         this.stats.stockPercent = totalApprovisionne > 0

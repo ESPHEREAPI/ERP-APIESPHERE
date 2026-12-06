@@ -1,4 +1,5 @@
 import { Component, OnInit } from '@angular/core';
+import { StockNoticeComponent } from './shared/stock-notice/stock-notice.component';
 import { RouterOutlet } from '@angular/router';
 import { PrimeNG } from 'primeng/config';
 import { LanguageService } from './core/services/language.service';
@@ -6,7 +7,7 @@ import { LanguageService } from './core/services/language.service';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, StockNoticeComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })

@@ -1,6 +1,6 @@
 import { Injectable }                          from '@angular/core';
 import { HttpClient, HttpParams }              from '@angular/common/http';
-import { Observable }                          from 'rxjs';
+import { Observable, BehaviorSubject, tap } from 'rxjs';
 import { environment }                         from '../../../environments/environment';
 import { AuthService }                         from '../auth/auth.service';
 import {
@@ -14,14 +14,27 @@ import { StockAuditResponse } from '../model/StockAudit';
 
 interface ApiResponse<T> { success: boolean; message: string; data: T; errorCode?: string; }
 
+export interface OfficeStockControl {
+  officeCode:string; officeName:string; verified:boolean; remaining:number|null; delivered:number|null; used:number|null;
+  threshold:number; critical:number; status:string; reasonKey:string|null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class StockService {
+  readonly currentOffice$=new BehaviorSubject<OfficeStockControl|null>(null);
 
   private readonly base = `${environment.apiUrl}/gateway-proxy/api/esphere-ass-microservice-admin/stock`;
 
   constructor(private http: HttpClient, private auth: AuthService) {}
 
   // ── Lecture ──────────────────────────────────────────────────
+
+  checkCurrentOffice(username:string): Observable<ApiResponse<OfficeStockControl>> {
+    return this.http.get<ApiResponse<OfficeStockControl>>(`${this.base}/current/status`,{params:{username}}).pipe(tap(response=>this.currentOffice$.next(response.data)));
+  }
+  refreshCurrentOffice(username:string): Observable<ApiResponse<OfficeStockControl>> {
+    return this.http.post<ApiResponse<OfficeStockControl>>(`${this.base}/current/refresh`,{}, {params:{username}}).pipe(tap(response=>this.currentOffice$.next(response.data)));
+  }
 
   getStocksParBureau(officeCode: string): Observable<ApiResponse<StockAttestation[]>> {
     return this.http.get<ApiResponse<StockAttestation[]>>(`${this.base}/${officeCode}`);

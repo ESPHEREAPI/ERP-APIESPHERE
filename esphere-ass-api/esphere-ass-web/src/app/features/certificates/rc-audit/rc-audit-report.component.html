@@ -1,0 +1,73 @@
+<section class="rc-audit-report p-3">
+  <header class="mb-4 border-bottom pb-3">
+    <div class="d-flex justify-content-between align-items-start"><div>
+      <div class="text-primary font-weight-bold">ZENITHE INSURANCE</div>
+      <h1>{{ 'RC_AUDIT.TITLE' | translate }}</h1>
+      <p class="text-muted mb-0">{{ 'RC_AUDIT.SUBTITLE' | translate }}</p>
+    </div><button type="button" class="btn btn-primary no-print" (click)="print()" [disabled]="!report || loading || !!error"><i class="fas fa-print mr-2" aria-hidden="true"></i>{{ 'RC_AUDIT.PRINT' | translate }}</button></div>
+  </header>
+  <form class="card card-body no-print" (ngSubmit)="load()">
+    <div class="row">
+      <div class="col-md-3"><label for="rc-from">{{ 'RC_AUDIT.FROM' | translate }}</label><input id="rc-from" type="date" class="form-control" name="from" [(ngModel)]="from" required></div>
+      <div class="col-md-3"><label for="rc-to">{{ 'RC_AUDIT.TO' | translate }}</label><input id="rc-to" type="date" class="form-control" name="to" [(ngModel)]="to" [min]="from" required></div>
+      <div class="col-md-3"><label for="rc-office">{{ 'RC_AUDIT.OFFICE' | translate }}</label><select id="rc-office" class="form-control" name="office" [(ngModel)]="office" (ngModelChange)="onOfficeChange()" [disabled]="officesLoading">
+        <option value="">{{ (officesLoading ? 'RC_AUDIT.LOADING' : 'RC_AUDIT.ALL_OFFICES') | translate }}</option>
+        <option *ngFor="let option of offices" [value]="option.id">{{ option.name }} — {{ option.id }}</option>
+      </select></div>
+      <div class="col-md-3"><label for="rc-producer">{{ 'RC_AUDIT.PRODUCER' | translate }}</label><select id="rc-producer" class="form-control" name="producer" [(ngModel)]="producer" [disabled]="!office || producersLoading || !!producerError">
+        <option value="">{{ (!office ? 'RC_AUDIT.SELECT_OFFICE' : producersLoading ? 'RC_AUDIT.LOADING' : 'RC_AUDIT.ALL_PRODUCERS') | translate }}</option>
+        <option *ngFor="let option of producers" [value]="option.id">{{ option.name }} — {{ option.id }}</option>
+      </select></div>
+    </div><div class="mt-3"><button class="btn btn-info" [disabled]="loading || officesLoading || producersLoading">{{ (loading ? 'RC_AUDIT.LOADING' : 'RC_AUDIT.SEARCH') | translate }}</button></div>
+  </form>
+  <div *ngIf="directoryError || producerError" class="alert alert-warning no-print" role="alert">
+    {{ (directoryError || producerError) | translate }}
+    <button type="button" class="btn btn-sm btn-outline-secondary ml-2" (click)="directoryError ? loadOffices() : onOfficeChange()">{{ 'RC_AUDIT.RETRY' | translate }}</button>
+  </div>
+  <div *ngIf="error" class="alert alert-danger" role="alert">{{ error | translate }}</div>
+  <ng-container *ngIf="report as result">
+    <div class="mb-3"><strong>{{ 'RC_AUDIT.PERIOD' | translate }}</strong> {{ printedFilters.from | date:'dd/MM/yyyy' }} — {{ printedFilters.to | date:'dd/MM/yyyy' }}
+      <span class="ml-3">{{ 'RC_AUDIT.GENERATED' | translate }} {{ result.generatedAt | date:'dd/MM/yyyy HH:mm' }} — {{ result.generatedBy }}</span>
+      <span *ngIf="printedFilters.office" class="ml-3">{{ 'RC_AUDIT.OFFICE' | translate }} : {{ printedFilters.officeName }} ({{ printedFilters.office }})</span>
+      <span *ngIf="printedFilters.producer" class="ml-3">{{ 'RC_AUDIT.PRODUCER' | translate }} : {{ printedFilters.producerName }} ({{ printedFilters.producer }})</span>
+    </div>
+    <div class="row mb-3 rc-totals">
+      <div class="col-md-4"><div class="card card-body"><span>{{ 'RC_AUDIT.ACCEPTED_COUNT' | translate }}</span><strong>{{ result.acceptedCount }}</strong></div></div>
+      <div class="col-md-4"><div class="card card-body"><span>{{ 'RC_AUDIT.TOTAL_DUE' | translate }}</span><strong class="text-danger">{{ result.totalDue | number:'1.0-0' }} FCFA</strong></div></div>
+      <div class="col-md-4"><div class="card card-body"><span>{{ 'RC_AUDIT.REDUCTIONS' | translate }}</span><strong>{{ result.reductions | number:'1.0-0' }} FCFA</strong></div></div>
+    </div>
+    <p class="small text-muted">{{ 'RC_AUDIT.RULE' | translate }}</p>
+    <div *ngIf="pendingCount" class="alert alert-warning">{{ 'RC_AUDIT.UNCONFIRMED_NOTICE' | translate:{count:pendingCount} }}</div>
+    <div *ngIf="unknownBaselineCount" class="alert alert-warning">{{ 'RC_AUDIT.UNKNOWN_BASELINE_NOTICE' | translate:{count:unknownBaselineCount} }}</div>
+    <h2>{{ 'RC_AUDIT.BY_PRODUCER' | translate }}</h2>
+    <div class="table-responsive"><table class="table table-bordered table-sm"><thead><tr><th>{{ 'RC_AUDIT.OFFICE' | translate }}</th><th>{{ 'RC_AUDIT.PRODUCER' | translate }}</th><th>{{ 'RC_AUDIT.ACCEPTED_COUNT' | translate }}</th><th class="text-right">{{ 'RC_AUDIT.TOTAL_DUE' | translate }} (FCFA)</th></tr></thead><tbody>
+      <tr *ngFor="let group of groups"><td>{{ group.office }}</td><td>{{ producerName(group.producer,group.actor) }}<small class="d-block">{{ group.producer }}</small></td><td>{{ group.count }}</td><td class="text-right font-weight-bold">{{ group.due | number:'1.0-0' }}</td></tr>
+    </tbody></table></div>
+    <h2>{{ 'RC_AUDIT.ISSUED_DETAILS' | translate }}</h2>
+    <div class="table-responsive"><table class="table table-bordered table-sm rc-detail-table"><thead><tr>
+      <th>{{ 'RC_AUDIT.DATE' | translate }}</th><th>{{ 'RC_AUDIT.OFFICE' | translate }} / {{ 'RC_AUDIT.PRODUCER' | translate }}</th><th>{{ 'RC_AUDIT.POLICY' | translate }} / {{ 'RC_AUDIT.PLATE' | translate }}</th><th>{{ 'RC_AUDIT.CERTIFICATES' | translate }}</th><th>{{ 'RC_AUDIT.INITIAL' | translate }}</th><th>{{ 'RC_AUDIT.ACCEPTED' | translate }}</th><th>{{ 'RC_AUDIT.DIFFERENCE' | translate }}</th><th>{{ 'RC_AUDIT.ACTOR' | translate }}</th><th class="no-print">{{ 'RC_AUDIT.HISTORY' | translate }}</th>
+    </tr></thead><tbody><tr *ngFor="let row of accepted">
+      <td>{{ (row.acceptedAt || row.attemptedAt) | date:'dd/MM/yyyy HH:mm' }}<small class="d-block">{{ row.starts | date:'dd/MM/yyyy' }} → {{ row.ends | date:'dd/MM/yyyy' }}</small></td>
+      <td>{{ row.office }}<small class="d-block">{{ row.officeName }}</small><small class="d-block">{{ producerName(row.producer,row.actor) }}</small><small class="d-block">{{ row.producer }}</small></td><td>{{ row.policy }}<strong class="d-block">{{ row.plate }}</strong></td>
+      <td>{{ row.certificates }}<small class="d-block">{{ row.production }}</small></td>
+      <td class="text-right">{{ row.initialRc === null ? ('RC_AUDIT.UNKNOWN' | translate) : (row.initialRc | number:'1.0-0') }}</td><td class="text-right">{{ row.submittedRc | number:'1.0-0' }}</td><td class="text-right" [class.text-danger]="delta(row)>0">{{ delta(row) | number:'1.0-0' }}</td><td>{{ row.actor }}</td>
+      <td class="no-print"><button type="button" class="btn btn-outline-info btn-sm" (click)="showHistory(row)">{{ 'RC_AUDIT.HISTORY' | translate }}</button></td>
+    </tr><tr *ngIf="!accepted.length"><td colspan="9" class="text-center text-muted">{{ 'RC_AUDIT.EMPTY' | translate }}</td></tr></tbody></table></div>
+    <details class="no-print card card-body" *ngIf="attempts.length"><summary>{{ 'RC_AUDIT.OTHER_ATTEMPTS' | translate }} ({{ attempts.length }})</summary>
+      <table class="table table-sm mt-3"><thead><tr><th>{{ 'RC_AUDIT.DATE' | translate }}</th><th>{{ 'RC_AUDIT.PLATE' | translate }}</th><th>{{ 'RC_AUDIT.STATUS' | translate }}</th><th>{{ 'RC_AUDIT.HISTORY' | translate }}</th></tr></thead><tbody>
+        <tr *ngFor="let row of attempts"><td>{{ row.attemptedAt | date:'dd/MM/yyyy HH:mm' }}</td><td>{{ row.plate }}</td><td>{{ ('RC_AUDIT.STATES.'+row.outcome) | translate }}</td><td><button class="btn btn-sm btn-outline-info" (click)="showHistory(row)">{{ 'RC_AUDIT.HISTORY' | translate }}</button></td></tr>
+      </tbody></table>
+    </details>
+    <section *ngIf="selected" class="card card-body rc-history mt-3">
+      <h2>{{ 'RC_AUDIT.HISTORY' | translate }} — {{ selected.policy }} / {{ selected.plate }}</h2>
+      <p>{{ 'RC_AUDIT.LOADED_BY' | translate }} : {{ selected.loadedBy }}</p>
+      <p *ngIf="historyLoading">{{ 'RC_AUDIT.LOADING' | translate }}</p><p *ngIf="historyError" class="text-danger">{{ historyError | translate }}</p>
+      <article *ngFor="let row of history" class="border-bottom pb-2 mb-3">
+        <strong>{{ row.attemptedAt | date:'dd/MM/yyyy HH:mm:ss' }} — {{ ('RC_AUDIT.STATES.'+row.outcome) | translate }}</strong>
+        <div>{{ 'RC_AUDIT.ACTOR' | translate }} : {{ row.actor }} · {{ 'RC_AUDIT.SUBMITTED' | translate }} : {{ row.submittedRc | number:'1.0-0' }} FCFA</div>
+        <pre class="mb-0">{{ row.response }}</pre>
+      </article>
+    </section>
+    <footer class="mt-4 border-top pt-2 small text-muted">ZENITHE INSURANCE — {{ 'RC_AUDIT.FOOTER' | translate }}</footer>
+  </ng-container>
+</section>

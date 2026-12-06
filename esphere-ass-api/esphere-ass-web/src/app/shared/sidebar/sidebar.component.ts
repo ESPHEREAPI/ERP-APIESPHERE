@@ -1,3 +1,4 @@
+import { StockMonitorService } from '../../core/services/stock-monitor.service';
 import { CommonModule }   from '@angular/common';
 import { Component, Input, OnInit, OnDestroy } from '@angular/core';
 import { Router, NavigationEnd, RouterModule } from '@angular/router';
@@ -636,6 +637,11 @@ export class SidebarComponent implements OnInit, OnDestroy {
 
   /** Retourne true si le menu doit être visible pour le profilAgent courant */
   canSeeMenu(menuKey: string): boolean {
+    if (menuKey === 'rc-audit') return this.userSession?.profilAgent === 'ADMINISTRATEUR';
+    if (menuKey === 'avenants') {
+      const menu = this.menuItems.find(item => item.menuKey === menuKey);
+      return this.canSeeMenu('attestations') && !!menu?.children.some(child => this.canSeeChild(child.childKey));
+    }
     const p = this.userSession?.profilAgent;
 
     // Pas de profilAgent → montrer tout (enrichissement pas encore reçu ou user non-PAYLOAD)
@@ -704,13 +710,16 @@ export class SidebarComponent implements OnInit, OnDestroy {
   }
 
   // ── Alerte stock ─────────────────────────────────────────────
-  alerteStock: 'NON_INITIALISE' | 'CRITIQUE' | 'RUPTURE' | null = null;
+  alerteStock: 'NORMAL' | 'NON_INITIALISE' | 'ALERTE' | 'UNKNOWN' | 'CRITIQUE' | 'RUPTURE' | null = null;
   private stockSub?: Subscription;
+  private stockMonitorSub?: Subscription;
+  stockRemaining:number|null=null;
   private sessionSub?: Subscription;
 
   constructor(
     private authService:         AuthService,
     private stockService:        StockService,
+    private stockMonitor:        StockMonitorService,
     private activeModuleService: ActiveModuleService,
     private router: Router,
     private translate: TranslateService
@@ -736,6 +745,10 @@ export class SidebarComponent implements OnInit, OnDestroy {
       if (m) this.moduleAccordionOpen = true; // rouvrir à chaque nouveau module
     });
 
+    this.stockMonitorSub=this.stockMonitor.state$.subscribe(state=>{
+      this.alerteStock=state ? (state.verified ? state.status as any : 'UNKNOWN') : null;
+      this.stockRemaining=state?.verified ? state.remaining : null;
+    });
     // Souscription réactive — se met à jour quand enrichProfileAfterLogin() complète
     this.sessionSub = this.authService.currentUser$
       .pipe(distinctUntilChanged((a, b) =>
@@ -748,39 +761,21 @@ export class SidebarComponent implements OnInit, OnDestroy {
         // Alerte stock — (re)démarre seulement pour PAYLOAD
         this.stockSub?.unsubscribe();
         if (this.profilType === 'PAYLOAD') {
-          this.verifierStockBureau();
-          this.stockSub = interval(120_000).subscribe(() => this.verifierStockBureau());
+
         }
       });
   }
 
   ngOnDestroy(): void {
     this.stockSub?.unsubscribe();
+    this.stockMonitorSub?.unsubscribe();
     this.sessionSub?.unsubscribe();
     this.moduleSub?.unsubscribe();
   }
 
-  private verifierStockBureau(): void {
-    const officeCode = this.userSession?.agencyCode;
-    if (!officeCode) return;
-    this.stockService.getStocksParBureau(officeCode).subscribe({
-      next: r => {
-        const stocks = r.data ?? [];
-        if (stocks.length === 0) {
-          this.alerteStock = 'NON_INITIALISE';
-        } else if (stocks.some(s => s.statut === 'RUPTURE')) {
-          this.alerteStock = 'RUPTURE';
-        } else if (stocks.some(s => s.statut === 'CRITIQUE')) {
-          this.alerteStock = 'CRITIQUE';
-        } else {
-          this.alerteStock = null;
-        }
-      },
-      error: () => { this.alerteStock = null; }
-    });
-  }
-
   /** Contrôle la visibilité d'un sous-menu par childKey */
+  showStockNotice(): void {this.stockMonitor.showNotice();}
+
   canSeeChild(childKey: string | undefined): boolean {
     if (!childKey) return true;
     const p = this.userSession?.profilAgent;
@@ -791,6 +786,8 @@ export class SidebarComponent implements OnInit, OnDestroy {
       'stock-liste':           ['ADMINISTRATEUR'],
       'stock-historique':      ['CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
       'stock-audit':           ['CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
+      'cert-reinstate':        ['PRODUCTEUR', 'SUPER_PRODUCTEUR', 'CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
+      'hist-reinstate':        ['PRODUCTEUR', 'SUPER_PRODUCTEUR', 'CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
       'cert-suspension':       ['PRODUCTEUR', 'SUPER_PRODUCTEUR', 'CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
       'cert-annulation':       ['SUPER_PRODUCTEUR', 'CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
       'cert-resiliation':      ['SUPER_PRODUCTEUR', 'CHEF_BUREAU_AGENT', 'CHEF_BUREAU_DIRECT_SIEGE', 'ADMINISTRATEUR'],
@@ -838,6 +835,16 @@ export class SidebarComponent implements OnInit, OnDestroy {
         { titleKey: 'SIDEBAR.VALIDATION',  icon: 'pi pi-verified',      route: '/certificates/validation' },
         { titleKey: 'SIDEBAR.PRODUCTIONS', icon: 'fas fa-certificate',  route: '/certificates' },
         { titleKey: 'SIDEBAR.DOWNLOADS',   icon: 'fas fa-file-pdf',     route: '/certificates/downloads' },
+      ],
+      profilType: 'PAYLOAD'
+    },
+    {
+      menuKey: 'avenants',
+      titleKey: 'SIDEBAR.ENDORSEMENTS',
+      icon: 'fas fa-file-signature',
+      route: '',
+      children: [
+        { titleKey: 'REINSTATE.MENU', icon: 'fas fa-play-circle', route: '/certificates/mise-en-vigueur', childKey: 'cert-reinstate' },
         { titleKey: 'SIDEBAR.SUSPENSION',  icon: 'fas fa-pause-circle',    route: '/certificates/suspension',  childKey: 'cert-suspension' },
         { titleKey: 'SIDEBAR.ANNULATION',  icon: 'fas fa-times-circle',    route: '/certificates/annulation',  childKey: 'cert-annulation' },
         { titleKey: 'SIDEBAR.RESILIATION', icon: 'fas fa-file-contract',   route: '/certificates/resiliation', childKey: 'cert-resiliation' },
@@ -850,6 +857,7 @@ export class SidebarComponent implements OnInit, OnDestroy {
       icon: 'fas fa-history',
       route: '',
       children: [
+        { titleKey: 'REINSTATE.HISTORY_MENU', icon: 'fas fa-play-circle', route: '/historique/mises-en-vigueur', childKey: 'hist-reinstate' },
         { titleKey: 'SIDEBAR.HIST_SUSPENSIONS',  icon: 'fas fa-pause-circle',  route: '/historique/suspensions',  childKey: 'hist-suspensions' },
         { titleKey: 'SIDEBAR.HIST_ANNULATIONS',  icon: 'fas fa-times-circle',  route: '/historique/annulations',  childKey: 'hist-annulations' },
         { titleKey: 'SIDEBAR.HIST_RESILIATIONS', icon: 'fas fa-file-contract', route: '/historique/resiliations', childKey: 'hist-resiliations' },
@@ -868,6 +876,10 @@ export class SidebarComponent implements OnInit, OnDestroy {
         { titleKey: 'SIDEBAR.STOCK_AUDIT',     icon: 'fas fa-balance-scale', route: '/stock/audit',      childKey: 'stock-audit' }
       ],
       profilType: 'PAYLOAD'
+    },
+    {
+      menuKey: 'rc-audit', titleKey: 'RC_AUDIT.MENU', icon: 'fas fa-file-invoice-dollar',
+      route: '/certificates/rc-audit', children: [], profilType: 'PAYLOAD'
     },
     {
       menuKey: 'admin-agences',

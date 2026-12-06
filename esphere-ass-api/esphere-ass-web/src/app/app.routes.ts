@@ -1,3 +1,4 @@
+import { RcAuditReportComponent } from './features/certificates/rc-audit/rc-audit-report.component';
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { AcceuilComponent } from './features/acceuil/acceuil.component';
@@ -23,6 +24,7 @@ import { StockDashboardComponent } from './features/stock/stock-dashboard/stock-
 import { StockListComponent } from './features/stock/stock-list/stock-list.component';
 import { StockHistoriqueComponent } from './features/stock/stock-historique/stock-historique.component';
 import { StockAuditComponent } from './features/stock/stock-audit/stock-audit.component';
+import { MiseVigueurComponent } from './features/certificates/mise-vigueur/mise-vigueur.component';
 import { SuspensionComponent } from './features/certificates/suspension/suspension.component';
 import { AnnulationComponent } from './features/certificates/annulation/annulation.component';
 import { ResiliationComponent } from './features/certificates/resiliation/resiliation.component';
@@ -134,6 +136,10 @@ export const routes: Routes = [
         children: [
          
           {
+            path: 'rc-audit', component: RcAuditReportComponent, canActivate: [ProfilGuard],
+            data: { title: 'RC_AUDIT.TITLE', profilsAutorises: ['ADMINISTRATEUR'] }
+          },
+          {
             path: '',
             component: CertificateListComponent,
             //pathMatch: 'full',
@@ -148,6 +154,10 @@ export const routes: Routes = [
             path: 'downloads',
             component: TelechargementComponent,
             data: { title: 'Téléchargements PDF' }
+          },
+          {
+            path: 'mise-en-vigueur', component: MiseVigueurComponent, canActivate: [ProfilGuard],
+            data: { title: 'REINSTATE.TITLE', profilsAutorises: ['PRODUCTEUR','SUPER_PRODUCTEUR','CHEF_BUREAU_AGENT','CHEF_BUREAU_DIRECT_SIEGE','ADMINISTRATEUR'] }
           },
           {
             path: 'suspension',
@@ -172,6 +182,10 @@ export const routes: Routes = [
       {
         path: 'historique',
         children: [
+          {
+            path: 'mises-en-vigueur', component: MiseVigueurComponent, canActivate: [ProfilGuard],
+            data: { historyOnly: true, profilsAutorises: ['PRODUCTEUR','SUPER_PRODUCTEUR','CHEF_BUREAU_AGENT','CHEF_BUREAU_DIRECT_SIEGE','ADMINISTRATEUR'] }
+          },
           {
             path: 'suspensions',
             component: HistoriqueSuspensionsComponent,
@@ -258,4 +272,4 @@ export const routes: Routes = [
   imports: [RouterModule.forRoot(routes)],
   exports: [RouterModule]
 })
-export class AppRoutingModule { }
+export class AppRoutingModule {}

@@ -379,3 +379,10 @@
 .alerte-rupture { animation-duration: 0.75s; }
 .alerte-critique { animation-duration: 1.1s; }
 .alerte-non-init { animation-duration: 1.6s; }
+
+.stock-alerte-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.stock-disponible{animation:stock-available-pulse 2.4s ease-in-out infinite}
+.stock-disponible .stock-alerte-inner{background:linear-gradient(135deg,#198754,#146c43);border:2px solid #75d9a3;color:#fff;box-shadow:0 0 10px #19875466}
+.stock-disponible .stock-alerte-inner small{font-size:.82rem;font-weight:600;opacity:1}
+@keyframes stock-available-pulse{0%,100%{box-shadow:0 0 3px #41c98544}50%{box-shadow:0 0 16px #41c985bb}}
+@media(prefers-reduced-motion:reduce){.stock-alerte-banner{animation:none!important}}

@@ -5,8 +5,15 @@
     "src/app/features/certificates/certificate-preview/certificate-preview.component.spec.ts",
     "src/app/core/services/certificate-batch.spec.ts",
     "src/**/*.d.ts",
+    "src/app/features/certificates/suspension/suspension.component.spec.ts",
     "src/app/features/dashboard-payload/dashboard-payload/dashboard-documents.spec.ts",
     "src/app/features/certificates-pdf/telechargement/telechargement.component.spec.ts",
-    "src/app/features/certificates-form/certificate-form/certificate-trailer.spec.ts"
+    "src/app/features/certificates-form/certificate-form/certificate-trailer.spec.ts",
+    "src/app/features/certificates/certificate-list/certificate-list.component.spec.ts",
+    "src/app/features/certificates/mise-vigueur/mise-vigueur.component.spec.ts",
+    "src/app/features/certificates-form/certificate-form/fleet-stock-selection.spec.ts",
+    "src/app/features/certificates-form/certificate-form/certificate-stock-selection.spec.ts",
+    "src/app/features/certificates/rc-audit/rc-audit-report.component.spec.ts",
+    "src/app/features/certificates/rc-audit/rc-audit.service.spec.ts"
   ]
 }

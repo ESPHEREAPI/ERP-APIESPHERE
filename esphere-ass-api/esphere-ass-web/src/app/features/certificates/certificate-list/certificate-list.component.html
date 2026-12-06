@@ -48,8 +48,18 @@
           {{ 'CERT_LIST.ALL' | translate }}
           <span class="badge badge-primary ml-2">{{ productions.length }}</span>
         </h3>
-        <div class="card-tools d-flex align-items-center" style="gap:8px">
+        <div class="card-tools production-tools d-flex align-items-center" style="gap:8px">
           <!-- Filtre par état -->
+          <select class="form-control form-control-sm duration-filter"
+                  [(ngModel)]="durationFilter" (ngModelChange)="filterProductions()"
+                  [attr.aria-label]="'CERT_LIST.DURATION.FILTER_LABEL' | translate"
+                  [title]="'CERT_LIST.DURATION.FILTER_HINT' | translate" data-testid="duration-filter">
+            <option value="">{{ 'CERT_LIST.DURATION.ALL' | translate }}</option>
+            <option value="annual">{{ 'CERT_LIST.DURATION.ANNUAL' | translate }}</option>
+            <option value="short">{{ 'CERT_LIST.DURATION.SHORT' | translate }}</option>
+            <option value="long">{{ 'CERT_LIST.DURATION.LONG' | translate }}</option>
+            <option value="unknown">{{ 'CERT_LIST.DURATION.UNKNOWN' | translate }}</option>
+          </select>
           <select class="form-control form-control-sm"
                   style="width:160px"
                   [(ngModel)]="stateFilter"
@@ -59,6 +69,7 @@
             <option value="suspended">{{ 'CERT_LIST.STATUS_SUSPENDED' | translate }}</option>
             <option value="cancelled">{{ 'CERT_LIST.STATUS_CANCELLED' | translate }}</option>
             <option value="terminated">{{ 'CERT_LIST.STATUS_TERMINATED' | translate }}</option>
+            <option value="replaced">{{ 'CERT_LIST.STATUS_REPLACED' | translate }}</option>
           </select>
           <!-- Barre de recherche -->
           <div class="input-group input-group-sm search-group">
@@ -110,7 +121,8 @@
                 <th>{{ 'CERT_LIST.COL_AGENCY' | translate }}</th>
                 <th>{{ 'CERT_LIST.COL_POLICE' | translate }}</th>
                 <th>{{ 'CERT_LIST.COL_CERTS' | translate }}</th>
-                <th (click)="sort('createdAt')" class="sortable-col">
+                <th class="duration-col">{{ 'CERT_LIST.DURATION.COLUMN' | translate }}</th>
+                <th (click)="sort('created_at')" class="sortable-col">
                   {{ 'CERT_LIST.COL_DATE' | translate }} <i class="fas fa-sort ml-1 text-muted"></i>
                 </th>
                 <th>{{ 'CERT_LIST.COL_STATUS' | translate }}</th>
@@ -165,7 +177,8 @@
                        [class.fa-check]="isCertActive(cert)"
                        [class.fa-pause]="isCertSuspended(cert)"
                        [class.fa-times]="isCertCancelled(cert)"
-                       [class.fa-ban]="isCertTerminated(cert)">
+                       [class.fa-ban]="isCertTerminated(cert)"
+                       [class.fa-exchange-alt]="isCertReplaced(cert)">
                     </i>
                   </span>
                   <span class="badge badge-info ml-1">
@@ -173,9 +186,21 @@
                   </span>
                 </td>
 
+                <td class="duration-col" data-testid="production-duration">
+                  <div class="duration-entry" *ngFor="let duration of getDurationGroups(prod)">
+                    <span class="contract-duration" [ngClass]="'contract-duration-' + duration.kind">
+                      <i class="far fa-calendar-alt mr-1" aria-hidden="true"></i>{{ duration.key | translate }}
+                      <span *ngIf="(prod.data?.certificates?.length ?? 0) > 1" class="ml-1">({{ duration.count }})</span>
+                    </span>
+                    <small class="d-block text-muted" *ngIf="duration.minDays !== null">
+                      {{ 'CERT_LIST.DURATION.DAYS' | translate:{ days: duration.minDays === duration.maxDays ? duration.minDays : duration.minDays + '–' + duration.maxDays } }}
+                    </small>
+                  </div>
+                </td>
+
                 <td>
                   <small class="text-muted">
-                    {{ prod.data?.formattedCreatedAt }}
+                    {{ prod.data?.formatted_created_at || prod.data?.formattedCreatedAt || ((prod.data?.created_at || prod.data?.createdAt) | date:'dd/MM/yyyy HH:mm') || '—' }}
                   </small>
                 </td>
 
@@ -219,7 +244,7 @@
 
               <!-- Aucun résultat -->
               <tr *ngIf="filteredProductions.length === 0">
-                <td colspan="9" class="text-center py-5">
+                <td colspan="10" class="text-center py-5">
                   <i class="fas fa-search fa-3x text-muted mb-3 d-block"></i>
                   <p class="text-muted">{{ 'CERT_LIST.NO_RESULT' | translate }}</p>
                   <a routerLink="/certificates/validation"
@@ -312,7 +337,7 @@
                       </tr>
                       <tr>
                         <td class="text-muted">{{ 'CERT_LIST.COL_DATE' | translate }}</td>
-                        <td>{{ selectedProduction.data?.formattedCreatedAt }}</td>
+                        <td>{{ selectedProduction.data?.formatted_created_at || selectedProduction.data?.formattedCreatedAt || ((selectedProduction.data?.created_at || selectedProduction.data?.createdAt) | date:'dd/MM/yyyy HH:mm') || '—' }}</td>
                       </tr>
                       <tr>
                         <td class="text-muted">{{ 'CERT_LIST.COL_AGENCY' | translate }}</td>
@@ -394,6 +419,10 @@
                         </td>
                         <td>
                           <small>{{ cert.starts_at }} → {{ cert.ends_at }}</small>
+                          <div *ngIf="getContractDuration(cert) as duration" class="mt-1" data-testid="certificate-duration">
+                            <span class="contract-duration" [ngClass]="'contract-duration-' + duration.kind">{{ 'CERT_LIST.DURATION.' + (duration.kind | uppercase) | translate }}</span>
+                            <small class="text-muted ml-1" *ngIf="duration.days !== null">{{ 'CERT_LIST.DURATION.DAYS' | translate:{ days: duration.days } }}</small>
+                          </div>
                         </td>
                         <td>
                           <span class="badge"

@@ -1,7 +1,7 @@
 // ╔══════════════════════════════════════════════════════════════╗
 // ║  certificate-form.component.ts  — Mono + Flotte             ║
 // ╚══════════════════════════════════════════════════════════════╝
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import {
   FormBuilder, FormGroup,
@@ -13,10 +13,14 @@ import { RouterModule } from '@angular/router';
 import { Subject, EMPTY, forkJoin } from 'rxjs';
 import {
   debounceTime,
-  switchMap, takeUntil, catchError
+  switchMap, takeUntil, catchError, map, timeout
 } from 'rxjs/operators';
 import { CertificateService } from '../../../core/services/certificate.service';
 import { AuthService } from '../../../core/auth/auth.service';
+import { StockService, OfficeStockControl } from '../../../core/services/stock.service';
+import { ConsultationValueDirective } from './consultation-value.directive';
+import { certificateUnits, allocateFleetStock } from './fleet-stock-selection';
+import { STOCK_REFRESH_TIMEOUT_MS } from '../../../core/services/stock-monitor.service';
 import { InsuranceCertificateRequest } from '../../../core/model/InsuranceCertificateRequest';
 import { ProductionRequest } from '../../../core/model/ProductionRequest';
 import { CertificatePreviewComponent } from '../../certificates/certificate-preview/certificate-preview.component';
@@ -33,13 +37,14 @@ export interface ParsedError {
 @Component({
   selector: 'app-certificate-form',
   standalone: true,
-  imports: [CommonModule, RouterModule, ReactiveFormsModule, FormsModule, TranslatePipe, CertificatePreviewComponent],
+  imports: [CommonModule, RouterModule, ReactiveFormsModule, FormsModule, TranslatePipe, CertificatePreviewComponent, ConsultationValueDirective],
   templateUrl: './certificate-form.component.html',
   styleUrl: './certificate-form.component.css'
 })
 export class CertificateFormComponent implements OnInit, OnDestroy {
 
   productionForm!: FormGroup;
+  private rcAuditContext?: string;
   readonly financialFields = [
     { key: 'vignette', label: 'CERT_FORM.FINANCE.VIGNETTE' },
     { key: 'prime_nette', label: 'CERT_FORM.FINANCE.NET_PREMIUM' },
@@ -75,6 +80,106 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   selectedIds: Set<number> = new Set();
   viewMode: ViewMode = 'form';
   fleetVariantCode = 'JAUNE';
+  stockControl:OfficeStockControl|null=null;
+  showPolicyStockDialog=false;
+  private stockDialogElement:HTMLElement|null=null;
+  private stockPreviousFocus:HTMLElement|null=null;
+  @ViewChild('policyStockDialog') set policyStockDialog(element:ElementRef<HTMLElement>|undefined) {
+    if(element) {
+      this.stockPreviousFocus=document.activeElement as HTMLElement;
+      this.stockDialogElement=element.nativeElement;this.stockDialogElement.focus();
+    } else {
+      this.stockDialogElement=null;this.stockPreviousFocus?.focus();this.stockPreviousFocus=null;
+    }
+  }
+  closePolicyStockDialog():void {this.showPolicyStockDialog=false;}
+  onStockDialogKeydown(event:KeyboardEvent):void {
+    if(event.key==='Escape') {event.preventDefault();this.closePolicyStockDialog();return;}
+    if(event.key!=='Tab' || !this.stockDialogElement) return;
+    const buttons=Array.from(this.stockDialogElement.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),[tabindex="0"]'));
+    const first=buttons[0],last=buttons[buttons.length-1];
+    if(!first) {event.preventDefault();return;}
+    if(event.shiftKey && (document.activeElement===first || document.activeElement===this.stockDialogElement)) {event.preventDefault();last.focus();}
+    else if(!event.shiftKey && (document.activeElement===last || document.activeElement===this.stockDialogElement)) {event.preventDefault();first.focus();}
+  }
+
+  stockChecking=false;
+  stockCheckActivated=false;
+  stockAllocationApplied=false;
+  stockErrorKey='';
+  stockExcludedIds=new Set<number>();
+  private stockCheckVersion=0;
+  private policeLoadVersion=0;
+
+  private stockVehicle(index:number):ProductionRequest {
+    return this.viewMode==='fleet'?this.foundProductions[index]:this.productionForm.getRawValue();
+  }
+  private stockRequestedIndices():number[] {
+    return this.viewMode==='fleet'
+      ? Array.from(new Set([...this.selectedIds,...this.stockExcludedIds])).filter(i=>!this.hasExistingCert(this.foundProductions[i]))
+      : this.foundProductions.length && !this.monoExistingCert?[0]:[];
+  }
+  get stockRequestedUnits():number {return this.stockRequestedIndices().reduce((sum,i)=>sum+certificateUnits(this.stockVehicle(i)),0);}
+  get stockExcludedUnits():number {return Array.from(this.stockExcludedIds).reduce((sum,i)=>sum+certificateUnits(this.stockVehicle(i)),0);}
+  get stockSelectedUnits():number {
+    return this.stockRequestedIndices().filter(i=>!this.stockExcludedIds.has(i)).reduce((sum,i)=>sum+certificateUnits(this.stockVehicle(i)),0);
+  }
+  get stockBlocksSubmission():boolean {
+    return this.stockCheckActivated && (this.policeStatus!=='found' || this.stockChecking || !this.stockControl?.verified
+      || this.stockSelectedUnits>(this.stockControl.remaining??0)
+      || (this.viewMode==='fleet' && this.selectedIds.size===0)
+      || (this.viewMode==='form' && (this.stockExcludedIds.has(0) || !!this.monoExistingCert)));
+  }
+  isStockExcluded(index:number):boolean {return this.stockExcludedIds.has(index);}
+  private resetLoadedStock():void {
+    this.showPolicyStockDialog=false;
+    this.stockCheckVersion++;this.stockControl=null;this.stockChecking=false;this.stockCheckActivated=false;
+    this.stockAllocationApplied=false;this.stockErrorKey='';this.stockExcludedIds.clear();
+  }
+  checkLoadedStock(refresh=false):void {
+    if(this.stockChecking || this.policeStatus!=='found' || !this.foundProductions.length) return;
+    const session=this.authService.currentUserValue;
+    const username=session?.userapiasac,office=session?.agencyCode;
+    this.stockCheckActivated=true;this.stockErrorKey='';
+    this.cancelConfirm();this.trailerRcVersion++;this.calculatingTrailerRc=false;
+    if(!username || !office) {this.stockErrorKey='STOCK_CHECK.FORBIDDEN';this.stockControl=null;this.showPolicyStockDialog=true;return;}
+    const version=++this.stockCheckVersion;
+    this.stockChecking=true;
+    if(refresh) this.showPolicyStockDialog=true;
+    const request=refresh?this.stockService.refreshCurrentOffice(username):this.stockService.checkCurrentOffice(username);
+    forkJoin({stock:request,certificates:this.certificateService.getFleetByPolice(this.policeChecked)})
+      .pipe(timeout({first:STOCK_REFRESH_TIMEOUT_MS}),takeUntil(this.destroy$)).subscribe({
+        next:result=>{
+          if(version!==this.stockCheckVersion) return;
+          this.stockChecking=false;
+          const control=result.stock?.data;
+          if(!control || control.officeCode!==office || !control.verified || !Number.isInteger(control.remaining) || control.remaining! < 0) {
+            this.stockControl=null;this.stockErrorKey=control?.reasonKey || 'STOCK_CHECK.UNAVAILABLE';this.showPolicyStockDialog=true;return;
+          }
+          if(!Array.isArray(result.certificates)) {this.stockControl=null;this.stockErrorKey='STOCK_SELECTION.CHECK_FAILED';this.showPolicyStockDialog=true;return;}
+          const oldCandidates=this.stockRequestedIndices();
+          const map=new Map<string,any>();
+          for(const cert of result.certificates) {const key=this.normPlate(cert.licencePlate);if(key) map.set(key,cert);}
+          this.existingCertsMap=map;
+          const candidates=refresh?oldCandidates.filter(i=>!this.hasExistingCert(this.foundProductions[i]))
+            : this.foundProductions.map((_,i)=>i).filter(i=>!this.hasExistingCert(this.foundProductions[i]));
+          this.stockControl=control;
+          this.stockExcludedIds.clear();this.selectedIds=new Set(candidates);
+          if(refresh) {
+            const vehicles=this.foundProductions.map((_,i)=>this.stockVehicle(i));
+            const allocation=allocateFleetStock(vehicles,candidates,control.remaining!);
+            this.selectedIds=allocation.selected;this.stockExcludedIds=allocation.excluded;this.stockAllocationApplied=true;
+          }
+          if(refresh || this.stockRequestedUnits>control.remaining!) this.showPolicyStockDialog=true;
+          if(!this.stockBlocksSubmission) this.refreshTrailerRc();
+        },
+        error:()=>{
+          if(version!==this.stockCheckVersion) return;
+          this.stockChecking=false;this.stockControl=null;this.stockErrorKey='STOCK_SELECTION.CHECK_FAILED';this.showPolicyStockDialog=true;
+        }
+      });
+  }
+
 
   showConfirmDialog = false;
   pendingRequest: InsuranceCertificateRequest | null = null;
@@ -130,9 +235,11 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
           if (invalid >= 0) {
             const quote = quotes[invalid];
             if (this.viewMode === 'fleet') this.expandedIndex = rows[invalid].index;
-            this.showTrailerRcError({ message: 'CERT_FORM.TRAILER_RC.POSITIVE_REQUIRED', params: {
-              total: quote.rc_total, tractor: quote.rc_without_trailer, trailer: quote.rc_trailer
-            } }); return;
+            this.showTrailerRcError({
+              message: 'CERT_FORM.TRAILER_RC.POSITIVE_REQUIRED', params: {
+                total: quote.rc_total, tractor: quote.rc_without_trailer, trailer: quote.rc_trailer
+              }
+            }); return;
           }
           this.parsedErrors = []; this.errorResponse = null;
           if (continueSubmission) this.viewMode === 'fleet' ? this.prepareFleetConfirm() : this.prepareSingleConfirm();
@@ -157,8 +264,10 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       }).join(', ');
     }
     this.errorResponse = error;
-    this.parsedErrors = [{ field: this.translate.instant('CERT_FORM.TRAILER_RC.TITLE'),
-      message: this.translate.instant(key, params), icon: 'fa-coins' }];
+    this.parsedErrors = [{
+      field: this.translate.instant('CERT_FORM.TRAILER_RC.TITLE'),
+      message: this.translate.instant(key, params), icon: 'fa-coins'
+    }];
     this.fieldErrors = {};
   }
 
@@ -311,7 +420,8 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
     private fb: FormBuilder,
     private certificateService: CertificateService,
     private authService: AuthService,
-    private translate: TranslateService
+    private translate: TranslateService,
+    private stockService: StockService
   ) { }
 
   ngOnInit(): void {
@@ -610,9 +720,14 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       vehicle_first_registration_date: ['', Validators.required],
       vehicle_gross_weight: [''],
       vehicle_has_trailer: [false],
+      // ...Object.fromEntries(this.trailerFields.map(field => [field.key,
+      //  field.type === 'number' ? [null, Validators.min(0)] : ['']
       ...Object.fromEntries(this.trailerFields.map(field => [field.key,
-        field.type === 'number' ? [null, Validators.min(0)] : ['']
+      field.type === 'number' ? [null, Validators.min(0)]
+        : field.key === 'trailer_genre' ? ['GV08']
+          : ['']
       ])),
+      //])),
       driver_name: [''],
       driver_birthdate: [''],
       driver_licence_issued_at: [''],
@@ -652,8 +767,10 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       .subscribe(hasTrailer => {
         if (hasTrailer) {
           const values = this.trailerValues(this.productionForm.getRawValue());
-          this.productionForm.patchValue({ trailer_category: values.trailer_category,
-            trailer_type: values.trailer_type }, { emitEvent: false });
+          this.productionForm.patchValue({
+            trailer_category: values.trailer_category,
+            trailer_type: values.trailer_type
+          }, { emitEvent: false });
         }
       });
 
@@ -716,8 +833,11 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
         this.policeSearchError = '';
         this.policeStatus = 'checking';
         this.policeChecked = policeNumber.trim();
+        const version=this.policeLoadVersion;
         return this.certificateService.checkPolice(policeNumber.trim()).pipe(
+          map(response=>({response,version})),
           catchError((error) => {
+            if(version!==this.policeLoadVersion) return EMPTY;
             this.policeSearchError = error?.message || error?.error?.message || '';
             // L'erreur est absorbée ici — la pipe reste vivante pour les prochaines saisies
             this.policeStatus = 'error';
@@ -727,7 +847,9 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
         );
       }),
       takeUntil(this.destroy$)
-    ).subscribe((response: InsuranceCertificateRequest) => {
+    ).subscribe(({response,version}) => {
+      if(version!==this.policeLoadVersion) return;
+      this.rcAuditContext=response.rc_audit_context;
       console.log(response);
       const list = (response?.productions ?? []).map(production => ({
         ...production, ...this.trailerValues(production)
@@ -745,13 +867,16 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
         this.viewMode = 'fleet';
         this.selectedIds = new Set(list.map((_, i) => i));
       }
-      this.checkExistingCerts(this.policeChecked);
-      this.refreshTrailerRc();
+      this.checkLoadedStock();
     });
   }
 
   onPoliceNumberInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
+    this.rcAuditContext=undefined;
+    this.policeLoadVersion++;
+    this.resetLoadedStock();this.stockCheckActivated=this.foundProductions.length>0;
+    this.cancelConfirm();
     if (!value || value.trim().length < 5) {
       this.resetPoliceState();
     } else {
@@ -762,6 +887,8 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   }
 
   private resetPoliceState(): void {
+    this.rcAuditContext=undefined;
+    this.policeLoadVersion++;this.resetLoadedStock();
     this.policeStatus = 'idle'; this.showPoliceDialog = false;
     this.foundProductions = []; this.selectedIds = new Set(); this.viewMode = 'form';
     this.existingCertsMap.clear(); this.viewingExistingCert = null;
@@ -769,26 +896,6 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
 
   private normPlate(plate: string): string {
     return (plate || '').replace(/\s+/g, '').toUpperCase();
-  }
-
-  private checkExistingCerts(policeNumber: string): void {
-    this.certificateService.getFleetByPolice(policeNumber).subscribe({
-      next: certs => {
-        const newMap = new Map<string, any>();
-        for (const cert of certs) {
-          const key = this.normPlate(cert.licencePlate);
-          if (key) newMap.set(key, cert);
-        }
-        this.existingCertsMap = newMap;
-        this.selectedIds = new Set(
-          this.foundProductions
-            .map((p, i) => ({ p, i }))
-            .filter(({ p }) => !newMap.has(this.normPlate(p.licence_plate)))
-            .map(({ i }) => i)
-        );
-      },
-      error: () => { }
-    });
   }
 
   hasExistingCert(p: ProductionRequest): boolean {
@@ -895,16 +1002,18 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   // SÉLECTION FLOTTE
   // ════════════════════════════════════════════════════════════
   toggleSelection(index: number): void {
-    if (this.hasExistingCert(this.foundProductions[index])) return;
+    if (this.stockChecking || this.isStockExcluded(index) || this.hasExistingCert(this.foundProductions[index])) return;
+    this.cancelConfirm();
     this.selectedIds.has(index) ? this.selectedIds.delete(index) : this.selectedIds.add(index);
   }
   toggleAll(event: Event): void {
+    if(this.stockChecking) return;
     const checked = (event.target as HTMLInputElement).checked;
     if (checked) {
       this.selectedIds = new Set(
         this.foundProductions
           .map((p, i) => ({ p, i }))
-          .filter(({ p }) => !this.hasExistingCert(p))
+          .filter(({ p, i }) => !this.hasExistingCert(p) && !this.isStockExcluded(i))
           .map(({ i }) => i)
       );
     } else {
@@ -913,16 +1022,17 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   }
   isSelected(index: number): boolean { return this.selectedIds.has(index); }
   get allSelected(): boolean {
-    const selectable = this.foundProductions.filter(p => !this.hasExistingCert(p));
+    const selectable = this.foundProductions.filter((p,i) => !this.hasExistingCert(p) && !this.isStockExcluded(i));
     return selectable.length > 0 && this.selectedIds.size === selectable.length;
   }
   get selectedCount(): number { return this.selectedIds.size; }
-  backToForm(): void { this.viewMode = 'form'; this.initForm(); }
+  backToForm(): void { this.resetForm(); this.cancelConfirm(); }
 
   // ════════════════════════════════════════════════════════════
   // SOUMISSION
   // ════════════════════════════════════════════════════════════
   onSubmit(): void {
+    if(this.stockBlocksSubmission) return;
     if (this.preparingCertificate || this.calculatingTrailerRc || this.isSubmitting) return;
     if (this.viewMode === 'fleet') {
       if (this.selectedIds.size === 0) { alert('Veuillez sélectionner au moins un véhicule.'); return; }
@@ -944,6 +1054,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
     // getRawValue() inclut les champs désactivés (cas canEdit=false)
     const form = this.productionForm.getRawValue();
     const request: InsuranceCertificateRequest = {
+      rc_audit_context: this.rcAuditContext,
       office_code: session?.agencyCode || '0000',
       organization_code: session?.companyName || 'ZENITHE INSURANCE',
       certificate_type: 'cima',
@@ -972,9 +1083,12 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
     const sharedFields = { trailer_category: 'vehicle_category', trailer_type: 'vehicle_type' } as const;
     for (const field of this.trailerFields) {
       let raw = source[field.key];
+      if (field.key === 'trailer_genre' && (raw == null || String(raw).trim() === '')) {
+        raw = 'GV08';
+      }
       // Only category and type are shared; physical characteristics belong to the trailer.
       if (source.vehicle_has_trailer && (raw == null || String(raw).trim() === '')
-          && field.key in sharedFields) {
+        && field.key in sharedFields) {
         raw = source[sharedFields[field.key as keyof typeof sharedFields]];
       }
       if (activeOnly && !source.vehicle_has_trailer) raw = null;
@@ -986,6 +1100,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   }
 
   onFleetTrailerChange(index: number, hasTrailer: boolean): void {
+    if(!this.canEdit) return;
     const production = this.foundProductions[index];
     production.vehicle_has_trailer = hasTrailer;
     if (hasTrailer) Object.assign(production, this.trailerValues(production));
@@ -1058,6 +1173,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
       customer_type: this.foundProductions[i].customer_type || 'TSPM',
     }));
     const request: InsuranceCertificateRequest = {
+      rc_audit_context: this.rcAuditContext,
       office_code: session?.agencyCode || '0000',
       organization_code: session?.companyName || 'ZENITHE INSURANCE',
       certificate_type: 'cima',
@@ -1076,7 +1192,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
     if (!request.productions.some(production => production.vehicle_has_trailer)) {
       this.pendingRequest = request;
       this.preparedCertificateCount = request.productions.length;
-      this.confirmJsonString = JSON.stringify(request, null, 2);
+      this.confirmJsonString = JSON.stringify({ ...request, rc_audit_context: undefined }, null, 2);
       this.showConfirmDialog = true;
       return;
     }
@@ -1107,6 +1223,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   }
 
   confirmSubmit(): void {
+    if(this.stockBlocksSubmission) return;
     this.showConfirmDialog = false;
     if (this.pendingRequest) { this.sendRequest(this.pendingRequest); this.pendingRequest = null; }
   }
@@ -1135,7 +1252,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
 
         // Clé i18n dans err.message quand le backend retourne {"status":4xx,"message":"STOCK.*","data":null}
         const backendKey: string | undefined = err?.message;
-        if (backendKey && (backendKey.startsWith('STOCK.') || backendKey.startsWith('CERT_FORM.TRAILER_RC.'))) {
+        if (backendKey && (backendKey.startsWith('STOCK.') || backendKey.startsWith('STOCK_CHECK.') || backendKey.startsWith('CERT_FORM.TRAILER_RC.'))) {
           const translated = this.translate.instant(backendKey, err?.params || {});
           this.parsedErrors = [{ field: 'stock', message: translated, icon: 'fa-box-open' }];
           this.fieldErrors = {};
@@ -1230,6 +1347,7 @@ export class CertificateFormComponent implements OnInit, OnDestroy {
   isComplete(p: ProductionRequest): boolean { return this.getMissingCount(p) === 0; }
 
   updateFleetField(index: number, field: keyof ProductionRequest, event: Event): void {
+    if(!this.canEdit) return;
     const value = (event.target as HTMLInputElement | HTMLSelectElement).value;
     this.foundProductions[index] = { ...this.foundProductions[index], [field]: value };
   }

@@ -1,0 +1,29 @@
+<div class="stock-notice-backdrop" *ngIf="visible && state as stock">
+  <section class="stock-notice" role="dialog" aria-modal="true" aria-labelledby="stock-notice-title" tabindex="-1">
+    <h2 id="stock-notice-title"><i class="fas fa-boxes mr-2" aria-hidden="true"></i>{{ 'STOCK_CHECK.TITLE' | translate }}</h2>
+    <p><strong>{{ stock.officeName || stock.officeCode }}</strong> <span class="text-muted">({{ stock.officeCode }})</span></p>
+    <div class="alert" [class.alert-danger]="stock.status==='RUPTURE' || stock.status==='CRITIQUE'" [class.alert-warning]="stock.status==='ALERTE' || !stock.verified">
+      {{ ('STOCK_CHECK.' + stock.status) | translate }}
+    </div>
+    <ng-container *ngIf="stock.verified">
+      <p class="stock-notice-count"><strong>{{ stock.remaining }}</strong> {{ 'STOCK_CHECK.REMAINING' | translate }}</p>
+      <p>{{ 'STOCK_CHECK.PAIR_INFO' | translate }}</p>
+      <p>{{ 'STOCK_CHECK.THRESHOLD' | translate }} : <strong>{{ stock.threshold }}</strong></p>
+    </ng-container>
+    <p *ngIf="stock.reasonKey">{{ stock.reasonKey | translate }}</p>
+    <p *ngIf="stock.status==='RUPTURE'">{{ 'STOCK_CHECK.REPLENISH' | translate }}</p>
+    <p *ngIf="monitor.busy$ | async" role="status" aria-live="polite">{{ 'STOCK_CHECK.REFRESHING' | translate }}</p>
+    <div *ngIf="monitor.feedback$ | async as feedback" class="alert" [class.alert-success]="feedback.success" [class.alert-warning]="!feedback.success" role="status" aria-live="polite" data-testid="stock-refresh-result">
+      <p class="mb-1">{{ feedback.messageKey | translate:{remaining:feedback.remaining} }}</p>
+      <small>{{ 'STOCK_CHECK.LAST_REFRESH' | translate }} : {{ feedback.checkedAt | date:'dd/MM/yyyy HH:mm:ss' }}</small>
+    </div>
+    <div class="stock-notice-actions">
+      <button type="button" class="btn btn-primary" [disabled]="monitor.busy$ | async" (click)="monitor.refresh()">
+        <i class="fas fa-sync-alt mr-2" [class.fa-spin]="monitor.busy$ | async" aria-hidden="true"></i>{{ ((monitor.busy$ | async)?'STOCK_CHECK.REFRESHING':'STOCK_CHECK.REFRESH') | translate }}
+      </button>
+      <button type="button" class="btn btn-outline-secondary" (click)="visible=false">
+        {{ (stock.status==='RUPTURE'?'STOCK_CHECK.CONSULT':'STOCK_CHECK.CONTINUE') | translate }}
+      </button>
+    </div>
+  </section>
+</div>

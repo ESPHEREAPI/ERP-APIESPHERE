@@ -37,10 +37,11 @@ describe('Documents du tableau de bord', () => {
     expect(component.previewReference).toBe('R');
     expect(component.previewProduction?.data).toBe(production);
   });
-  it('additionne les variantes de stock du même type',()=>{
+  it('utilise le stock CIMA partage sans additionner les cartes roses',()=>{
     component.session={agencyCode:'OFFICE'} as any;
     component.loadStockData();
-    expect(component.stats.carteRoseCerts).toBe(5);
+    expect(component.stats.carteRoseCerts).toBe(7);
+    expect(component.stats.stockRemaining).toBe(7);
     expect(component.stats.cimaCerts).toBe(7);
   });
 });

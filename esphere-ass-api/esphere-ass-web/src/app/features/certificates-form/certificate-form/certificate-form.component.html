@@ -21,6 +21,41 @@
 <section class="content">
   <div class="container-fluid">
 
+    <div *ngIf="stockCheckActivated && !showPolicyStockDialog" class="d-flex flex-wrap align-items-center mb-3" style="gap:.75rem">
+      <button type="button" class="btn btn-outline-info btn-sm" (click)="showPolicyStockDialog=true"><i class="fas fa-boxes mr-2" aria-hidden="true"></i>{{ 'STOCK_SELECTION.OPEN' | translate }}</button>
+      <small *ngIf="stockChecking"><i class="fas fa-spinner fa-spin mr-1" aria-hidden="true"></i>{{ 'STOCK_SELECTION.CHECKING' | translate }}</small>
+      <small *ngIf="!stockChecking">{{ 'STOCK_SELECTION.AVAILABLE' | translate }} : <strong>{{ stockControl?.verified ? stockControl?.remaining : '—' }}</strong> · {{ 'STOCK_SELECTION.REQUIRED' | translate }} : <strong>{{ stockRequestedUnits }}</strong></small>
+    </div>
+    <div *ngIf="stockCheckActivated && showPolicyStockDialog" class="policy-stock-dialog-overlay" (keydown)="onStockDialogKeydown($event)">
+      <section #policyStockDialog class="card card-outline mb-3" [class.card-danger]="stockBlocksSubmission" [class.policy-stock-danger]="stockBlocksSubmission" [class.card-success]="!stockBlocksSubmission" data-testid="policy-stock-check" role="dialog" aria-modal="true" aria-labelledby="policy-stock-title" tabindex="-1">
+      <div class="card-header"><h2 id="policy-stock-title" class="card-title"><i class="fas fa-boxes mr-2" aria-hidden="true"></i>{{ 'STOCK_SELECTION.TITLE' | translate }}</h2></div>
+      <div class="card-body py-3">
+        <p *ngIf="stockChecking" class="mb-2"><i class="fas fa-spinner fa-spin mr-2" aria-hidden="true"></i>{{ 'STOCK_SELECTION.CHECKING' | translate }}</p>
+        <p *ngIf="stockErrorKey" class="text-danger mb-2">{{ stockErrorKey | translate }}</p>
+        <div class="d-flex flex-wrap" style="gap:1rem">
+          <span>{{ 'STOCK_SELECTION.AVAILABLE' | translate }} : <strong>{{ stockControl?.verified ? stockControl?.remaining : '—' }}</strong></span>
+          <span>{{ 'STOCK_SELECTION.REQUIRED' | translate }} : <strong>{{ stockRequestedUnits }}</strong></span>
+          <span>{{ 'STOCK_SELECTION.RETAINED' | translate }} : <strong>{{ stockSelectedUnits }}</strong></span>
+        </div>
+        <p class="alert alert-danger font-weight-bold mb-2 mt-3" *ngIf="stockControl?.verified && stockRequestedUnits > (stockControl?.remaining ?? 0) && (!stockAllocationApplied || stockSelectedUnits > (stockControl?.remaining ?? 0))">
+          {{ 'STOCK_SELECTION.REFRESH_FIRST' | translate:{required:stockRequestedUnits,available:stockControl?.remaining} }}
+        </p>
+        <p class="text-muted mb-2 mt-2" *ngIf="stockAllocationApplied" data-testid="stock-selection-result">
+          {{ 'STOCK_SELECTION.RESULT' | translate:{excluded:stockExcludedIds.size,units:stockExcludedUnits,retained:stockSelectedUnits} }}
+        </p>
+        <p *ngIf="stockControl?.verified && stockControl?.remaining===0" class="text-danger mb-2 mt-2">{{ 'STOCK_CHECK.REPLENISH' | translate }}</p>
+        <small class="d-block text-muted mt-2">{{ 'STOCK_SELECTION.TRAILER_RULE' | translate }}</small>
+        <button type="button" class="btn btn-sm mt-3" [class.btn-danger]="stockBlocksSubmission" [class.btn-outline-primary]="!stockBlocksSubmission" (click)="checkLoadedStock(true)" [disabled]="stockChecking || policeStatus!=='found' || isSubmitting" data-testid="refresh-policy-stock">
+          <i class="fas fa-sync-alt mr-2" aria-hidden="true"></i>{{ 'STOCK_CHECK.REFRESH' | translate }}
+        </button>
+      </div>
+        <div class="card-footer text-right">
+          <button type="button" class="btn btn-secondary" (click)="closePolicyStockDialog()">{{ 'STOCK_SELECTION.CLOSE' | translate }}</button>
+        </div>
+      </section>
+
+    </div>
+
     <!-- Bandeau permission lecture seule -->
     <div class="alert d-flex align-items-center py-2 mb-3"
          style="background:#fff3cd;border:1px solid #ffc107;border-radius:8px;"
@@ -302,7 +337,7 @@
         <button type="button" class="btn btn-outline-secondary" (click)="cancelConfirm()">
           <i class="fas fa-arrow-left mr-2"></i>Retour au formulaire
         </button>
-        <button type="button" class="btn btn-primary btn-confirm-submit elevation-2" [disabled]="isSubmitting"
+        <button type="button" class="btn btn-primary btn-confirm-submit elevation-2" [disabled]="isSubmitting || stockBlocksSubmission"
           (click)="confirmSubmit()">
           <span *ngIf="isSubmitting" class="spinner-border spinner-border-sm mr-2"></span>
           <i *ngIf="!isSubmitting" class="fas fa-check-circle mr-2"></i>
@@ -491,7 +526,7 @@
                       {{ 'CERT_FORM.VARIANT' | translate }} <span class="text-danger">*</span>
                     </label>
                     <select class="form-control form-control-rounded" formControlName="certificate_variant_code"
-                      [class.is-invalid]="isInvalid('certificate_variant_code')">
+                      [class.is-invalid]="isInvalid('certificate_variant_code')" [appConsultationValue]="!canEdit">
                       <option value="">-- Choisir --</option>
                       <option value="auto">🔵 Auto</option>
                       <option value="moto">🟡 MOTO</option>
@@ -510,7 +545,7 @@
                         {{ 'CERT_FORM.STARTS_AT' | translate }} <span class="text-danger">*</span>
                       </label>
                       <input type="date" class="form-control form-control-rounded" formControlName="starts_at"
-                        [class.is-invalid]="isInvalid('starts_at')">
+                        [class.is-invalid]="isInvalid('starts_at')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">Obligatoire</div>
                     </div>
                   </div>
@@ -521,7 +556,7 @@
                         {{ 'CERT_FORM.ENDS_AT' | translate }} <span class="text-danger">*</span>
                       </label>
                       <input type="date" class="form-control form-control-rounded" formControlName="ends_at"
-                        [class.is-invalid]="isInvalid('ends_at')">
+                        [class.is-invalid]="isInvalid('ends_at')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('ends_at') || 'Obligatoire' }}</div>
                     </div>
                   </div>
@@ -532,7 +567,7 @@
                         {{ 'CERT_FORM.RC' | translate }} <span class="text-danger">*</span>
                       </label>
                       <input type="number" class="form-control form-control-rounded" placeholder="0"
-                        formControlName="rc" [class.is-invalid]="isInvalid('rc')">
+                        formControlName="rc" [class.is-invalid]="isInvalid('rc')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('rc') || 'Obligatoire' }}</div>
                     </div>
                   </div>
@@ -545,7 +580,7 @@
                             <label [attr.for]="'finance-' + field.key">{{ field.label | translate }}</label>
                             <input [id]="'finance-' + field.key" type="number" step="1"
                               class="form-control form-control-rounded" [formControlName]="field.key"
-                              [readOnly]="policeStatus === 'found' || !canEdit" [placeholder]="'CERT_FORM.FINANCE.NOT_PROVIDED' | translate">
+                              [readOnly]="policeStatus === 'found' || !canEdit" [placeholder]="'CERT_FORM.FINANCE.NOT_PROVIDED' | translate" [appConsultationValue]="!canEdit">
                           </div>
                         </div>
                         <div class="col-md-4">
@@ -553,7 +588,7 @@
                             <label for="finance-code-exoneration">{{ 'CERT_FORM.FINANCE.EXEMPTION_CODE' | translate }}</label>
                             <input id="finance-code-exoneration" type="text" class="form-control form-control-rounded"
                               formControlName="code_exoneration" [readOnly]="policeStatus === 'found' || !canEdit"
-                              [placeholder]="'CERT_FORM.FINANCE.NOT_PROVIDED' | translate">
+                              [placeholder]="'CERT_FORM.FINANCE.NOT_PROVIDED' | translate" [appConsultationValue]="!canEdit">
                           </div>
                         </div>
                       </div>
@@ -581,7 +616,7 @@
                 <div class="row align-items-center">
                   <div class="col-md-4">
                     <select class="form-control form-control-rounded" [(ngModel)]="fleetVariantCode"
-                      [ngModelOptions]="{standalone: true}">
+                      [ngModelOptions]="{standalone: true}" data-testid="fleet-global-variant" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                       <option value="auto">🔵 Auto</option>
                       <option value="moto">🟡 MOTO</option>
                       <option value="verte">🟢 Verte</option>
@@ -628,7 +663,7 @@
                     <thead class="thead-light">
                       <tr>
                         <th style="width:40px">
-                          <input type="checkbox" [checked]="allSelected" (change)="toggleAll($event)">
+                          <input type="checkbox" [checked]="allSelected" [disabled]="stockChecking" (change)="toggleAll($event)">
                         </th>
                         <th style="width:30px">#</th>
                         <th>Immatriculation</th>
@@ -643,14 +678,14 @@
                     <tbody>
                       <ng-container *ngFor="let p of foundProductions; let i = index">
 
-                        <tr [class.table-success]="isSelected(i) && !hasExistingCert(p)"
+                        <tr [class.table-secondary]="isStockExcluded(i)" [class.table-success]="isSelected(i) && !hasExistingCert(p)"
                             [style.opacity]="hasExistingCert(p) ? '0.6' : '1'"
                             [style.background]="hasExistingCert(p) ? '#f8f9fa' : ''"
-                            (click)="hasExistingCert(p) ? null : toggleSelection(i)"
-                            [style.cursor]="hasExistingCert(p) ? 'default' : 'pointer'">
+                            (click)="hasExistingCert(p) || isStockExcluded(i) ? null : toggleSelection(i)"
+                            [style.cursor]="hasExistingCert(p) || isStockExcluded(i) ? 'default' : 'pointer'">
                           <td>
                             <input type="checkbox" [checked]="isSelected(i)"
-                              [disabled]="hasExistingCert(p)"
+                              [disabled]="hasExistingCert(p) || isStockExcluded(i) || stockChecking"
                               (click)="$event.stopPropagation()"
                               (change)="toggleSelection(i)">
                           </td>
@@ -672,6 +707,7 @@
                             <span *ngIf="hasExistingCert(p)" class="badge badge-warning">
                               <i class="fas fa-lock mr-1"></i>{{ 'CERT_FORM.ALREADY_EDITED_BADGE' | translate }}
                             </span>
+                            <span *ngIf="isStockExcluded(i)" class="badge badge-secondary text-wrap" data-testid="stock-excluded-row">{{ 'STOCK_SELECTION.EXCLUDED' | translate }}</span>
                             <ng-container *ngIf="!hasExistingCert(p)">
                               <span *ngIf="isComplete(p)" class="badge badge-success">
                                 <i class="fas fa-check mr-1"></i>Complet
@@ -737,7 +773,7 @@
                                       <label class="small">Variante <span class="text-danger">*</span></label>
                                       <select class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].certificate_variant_code"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                         <option value="auto">🔵 Auto</option>
                                         <option value="moto">🟡 MOTO</option>
                                       
@@ -748,7 +784,7 @@
                                     <div class="form-group form-group-sm">
                                       <label class="small">Prime RC (FCFA)</label>
                                       <input type="number" class="form-control form-control-sm"
-                                        [(ngModel)]="foundProductions[i].rc" [ngModelOptions]="{standalone: true}">
+                                        [(ngModel)]="foundProductions[i].rc" [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-2">
@@ -756,14 +792,14 @@
                                       <label class="small">Date d'effet</label>
                                       <input type="date" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].starts_at"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-2">
                                     <div class="form-group form-group-sm">
                                       <label class="small">Date d'échéance</label>
                                       <input type="date" class="form-control form-control-sm"
-                                        [(ngModel)]="foundProductions[i].ends_at" [ngModelOptions]="{standalone: true}">
+                                        [(ngModel)]="foundProductions[i].ends_at" [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
 
@@ -795,7 +831,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].customer_name"
                                         [(ngModel)]="foundProductions[i].customer_name"
-                                        [ngModelOptions]="{standalone: true}" placeholder="Obligatoire">
+                                        [ngModelOptions]="{standalone: true}" placeholder="Obligatoire" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -805,7 +841,7 @@
                                       <select class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].customer_type"
                                         [(ngModel)]="foundProductions[i].customer_type"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                         <option value="">-- Choisir --</option>
                                         <option value="TSPM">Personne Morale</option>
                                         <option value="TSPP">Personne Physique</option>
@@ -819,7 +855,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].customer_phone"
                                         [(ngModel)]="foundProductions[i].customer_phone"
-                                        [ngModelOptions]="{standalone: true}" placeholder="+237690000000">
+                                        [ngModelOptions]="{standalone: true}" placeholder="+237690000000" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -829,7 +865,7 @@
                                       <input type="email" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].customer_email"
                                         [(ngModel)]="foundProductions[i].customer_email"
-                                        [ngModelOptions]="{standalone: true}" placeholder="Obligatoire">
+                                        [ngModelOptions]="{standalone: true}" placeholder="Obligatoire" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -840,7 +876,7 @@
                                       <input type="date" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].insured_birthdate"
                                         [(ngModel)]="foundProductions[i].insured_birthdate"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -849,7 +885,7 @@
                                       <label class="small">Email assuré</label>
                                       <input type="email" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].insured_email"
-                                        [ngModelOptions]="{standalone: true}" placeholder="Même que client si vide">
+                                        [ngModelOptions]="{standalone: true}" placeholder="Même que client si vide" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -857,7 +893,7 @@
                                       <label class="small">Téléphone assuré</label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].insured_phone"
-                                        [ngModelOptions]="{standalone: true}" placeholder="Même que client si vide">
+                                        [ngModelOptions]="{standalone: true}" placeholder="Même que client si vide" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -865,16 +901,16 @@
                                       <label class="small">N° Contribuable</label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].taxpayer_number"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
                                     <div class="form-group form-group-sm">
                                       <label class="small">{{ 'CERT_FORM.INSURED_PROFESSION' | translate }}</label>
                                       <input type="text" class="form-control form-control-sm" readonly
-                                        [value]="getProfessionLabel(foundProductions[i].insured_profession)">
+                                        [value]="getProfessionLabel(foundProductions[i].insured_profession)" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <input type="hidden" [(ngModel)]="foundProductions[i].insured_profession"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit">
                                     </div>
                                   </div>
 
@@ -891,7 +927,7 @@
                                         [class.is-invalid]="!foundProductions[i].licence_plate"
                                         [(ngModel)]="foundProductions[i].licence_plate"
                                         [ngModelOptions]="{standalone: true}" placeholder="Obligatoire"
-                                        style="text-transform:uppercase">
+                                        style="text-transform:uppercase" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -901,7 +937,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].vehicle_chassis"
                                         [(ngModel)]="foundProductions[i].vehicle_chassis"
-                                        [ngModelOptions]="{standalone: true}" placeholder="Obligatoire">
+                                        [ngModelOptions]="{standalone: true}" placeholder="Obligatoire" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -911,7 +947,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].vehicle_brand"
                                         [(ngModel)]="foundProductions[i].vehicle_brand"
-                                        [ngModelOptions]="{standalone: true}" placeholder="">
+                                        [ngModelOptions]="{standalone: true}" placeholder="" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -921,7 +957,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].vehicle_model"
                                         [(ngModel)]="foundProductions[i].vehicle_model"
-                                        [ngModelOptions]="{standalone: true}" placeholder="">
+                                        [ngModelOptions]="{standalone: true}" placeholder="" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -930,9 +966,9 @@
                                       <label class="small">Catégorie <span class="text-danger">*</span></label>
                                       <input type="text" class="form-control form-control-sm" readonly
                                         [class.is-invalid]="!foundProductions[i].vehicle_category"
-                                        [value]="getCategoryLabel(foundProductions[i].vehicle_category)">
+                                        [value]="getCategoryLabel(foundProductions[i].vehicle_category)" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <input type="hidden" [(ngModel)]="foundProductions[i].vehicle_category"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -942,7 +978,7 @@
                                       <input type="number" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].nb_of_seats"
                                         [(ngModel)]="foundProductions[i].nb_of_seats"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -952,7 +988,7 @@
                                       <input type="number" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].fiscal_power"
                                         [(ngModel)]="foundProductions[i].fiscal_power"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -961,7 +997,7 @@
                                       <label class="small">Zone <span class="text-danger">*</span></label>
                                       <select class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].circulation_zone"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                         <option value="A">Zone A</option>
                                         <option value="B">Zone B</option>
                                       </select>
@@ -974,7 +1010,7 @@
                                       <input type="date" class="form-control form-control-sm"
                                         [class.is-invalid]="!foundProductions[i].vehicle_first_registration_date"
                                         [(ngModel)]="foundProductions[i].vehicle_first_registration_date"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">Obligatoire</div>
                                     </div>
                                   </div>
@@ -983,7 +1019,7 @@
                                       <label class="small">Poids autorisé (kg)</label>
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].vehicle_gross_weight"
-                                        [ngModelOptions]="{standalone: true}" placeholder="0">
+                                        [ngModelOptions]="{standalone: true}" placeholder="0" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -994,7 +1030,7 @@
                                       <input type="number" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].vehicle_displacement"
                                         [ngModelOptions]="{standalone: true}" placeholder="0"
-                                        [class.is-invalid]="isDisplacementMissing(foundProductions[i])">
+                                        [class.is-invalid]="isDisplacementMissing(foundProductions[i])" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback">{{ 'CERT_FORM.DISPLACEMENT_REQUIRED' | translate }}</div>
                                     </div>
                                   </div>
@@ -1007,7 +1043,7 @@
                                       <input type="number" class="form-control form-control-sm"
                                         [class.is-invalid]="+foundProductions[i].vehicle_gross_weight > 3500 && !foundProductions[i].payload_capacity"
                                         [(ngModel)]="foundProductions[i].payload_capacity"
-                                        [ngModelOptions]="{standalone: true}" placeholder="0">
+                                        [ngModelOptions]="{standalone: true}" placeholder="0" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                       <div class="invalid-feedback" style="font-size:10px">
                                         {{ 'CERT_FORM.PAYLOAD_CAPACITY_REQUIRED' | translate }}
                                       </div>
@@ -1021,7 +1057,7 @@
                                           <input type="checkbox" class="custom-control-input"
                                             [id]="'civilLiability_' + i"
                                             [(ngModel)]="foundProductions[i].civil_liability"
-                                            [ngModelOptions]="{standalone: true}">
+                                            [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                           <label class="custom-control-label small" [for]="'civilLiability_' + i">
                                             {{ 'CERT_FORM.CIVIL_LIABILITY' | translate }}
                                           </label>
@@ -1032,7 +1068,7 @@
                                           <input type="checkbox" class="custom-control-input"
                                             [id]="'dualControl_' + i"
                                             [(ngModel)]="foundProductions[i].vehicle_dual_control"
-                                            [ngModelOptions]="{standalone: true}">
+                                            [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                           <label class="custom-control-label small" [for]="'dualControl_' + i">
                                             {{ 'CERT_FORM.VEHICLE_DUAL_CONTROL' | translate }}
                                           </label>
@@ -1043,7 +1079,7 @@
                                           <input type="checkbox" class="custom-control-input"
                                             [id]="'isUtility_' + i"
                                             [(ngModel)]="foundProductions[i].vehicle_is_utility"
-                                            [ngModelOptions]="{standalone: true}">
+                                            [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                           <label class="custom-control-label small" [for]="'isUtility_' + i">
                                             {{ 'CERT_FORM.VEHICLE_IS_UTILITY' | translate }}
                                           </label>
@@ -1054,7 +1090,7 @@
                                           <input type="checkbox" class="custom-control-input"
                                             [id]="'engineType_' + i"
                                             [(ngModel)]="foundProductions[i].vehicle_engine_type"
-                                            [ngModelOptions]="{standalone: true}">
+                                            [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                           <label class="custom-control-label small" [for]="'engineType_' + i">
                                             {{ 'CERT_FORM.VEHICLE_ENGINE_TYPE' | translate }}
                                           </label>
@@ -1068,7 +1104,7 @@
                                       <div class="custom-control custom-switch">
                                         <input type="checkbox" class="custom-control-input" [id]="'fleet-has-trailer-' + i"
                                           [ngModel]="foundProductions[i].vehicle_has_trailer" (ngModelChange)="onFleetTrailerChange(i, $event)" [ngModelOptions]="{standalone: true}"
-                                          [disabled]="!canEdit">
+                                          [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                         <label class="custom-control-label" [for]="'fleet-has-trailer-' + i">{{ 'CERT_FORM.HAS_TRAILER' | translate }}</label>
                                       </div>
                                       <div *ngIf="foundProductions[i].vehicle_has_trailer" class="mt-2" data-testid="trailer-details-fleet">
@@ -1091,7 +1127,7 @@
                                               <label class="small" [for]="'trailer-fleet-' + i + '-' + field.key">{{ field.label | translate }}</label>
                                               <select *ngIf="field.type === 'select'; else fleetTrailerInput" class="form-control form-control-sm"
                                                 [id]="'trailer-fleet-' + i + '-' + field.key"
-                                                [(ngModel)]="foundProductions[i][field.key]" [ngModelOptions]="{standalone: true}" [disabled]="!canEdit">
+                                                [(ngModel)]="foundProductions[i][field.key]" [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                                 <option [ngValue]="null">{{ 'CERT_FORM.TRAILER.NOT_PROVIDED' | translate }}</option>
                                                 <option value="GV08">{{ 'CERT_FORM.TRAILER.TRAILER' | translate }}</option>
                                                 <option value="GV10">{{ 'CERT_FORM.TRAILER.SEMI_TRAILER' | translate }}</option>
@@ -1101,7 +1137,7 @@
                                                   [type]="field.type" [(ngModel)]="foundProductions[i][field.key]"
                                                   [ngModelOptions]="{standalone: true}" [disabled]="!canEdit"
                                                   [attr.min]="field.type === 'number' ? 0 : null"
-                                                  [placeholder]="'CERT_FORM.TRAILER.NOT_PROVIDED' | translate">
+                                                  [placeholder]="'CERT_FORM.TRAILER.NOT_PROVIDED' | translate" [appConsultationValue]="!canEdit">
                                               </ng-template>
                                             </div>
                                           </div>
@@ -1142,7 +1178,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_name"
                                         [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_name"
-                                        [ngModelOptions]="{standalone: true}" placeholder="">
+                                        [ngModelOptions]="{standalone: true}" placeholder="" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -1154,7 +1190,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_permis"
                                         [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_permis"
-                                        [ngModelOptions]="{standalone: true}" placeholder="">
+                                        [ngModelOptions]="{standalone: true}" placeholder="" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -1166,7 +1202,7 @@
                                       <input type="text" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_permis_categorie"
                                         [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_permis_categorie"
-                                        [ngModelOptions]="{standalone: true}" placeholder="A, B, C...">
+                                        [ngModelOptions]="{standalone: true}" placeholder="A, B, C..." [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -1178,7 +1214,7 @@
                                       <input type="date" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_birthdate"
                                         [class.is-invalid]="foundProductions[i].customer_type === 'TSPP' && !foundProductions[i].driver_birthdate"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
                                   <div class="col-md-3">
@@ -1186,7 +1222,7 @@
                                       <label class="small">{{ 'CERT_FORM.DRIVER_LICENSE_DATE' | translate }}</label>
                                       <input type="date" class="form-control form-control-sm"
                                         [(ngModel)]="foundProductions[i].driver_licence_issued_at"
-                                        [ngModelOptions]="{standalone: true}">
+                                        [ngModelOptions]="{standalone: true}" [disabled]="!canEdit" [appConsultationValue]="!canEdit">
                                     </div>
                                   </div>
 
@@ -1254,7 +1290,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.CUSTOMER_NAME' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="Entreprise ABC SARL"
-                        formControlName="customer_name" [class.is-invalid]="isInvalid('customer_name')">
+                        formControlName="customer_name" [class.is-invalid]="isInvalid('customer_name')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1263,7 +1299,7 @@
                       <label>{{ 'CERT_FORM.TAXPAYER' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" [placeholder]="'CERT_FORM.TAXPAYER' | translate"
                         formControlName="taxpayer_number"
-                        [class.is-invalid]="isInvalid('taxpayer_number')">
+                        [class.is-invalid]="isInvalid('taxpayer_number')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1271,7 +1307,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.BIRTHDATE' | translate }} <span class="text-danger">*</span></label>
                       <input type="date" class="form-control form-control-rounded" formControlName="insured_birthdate"
-                        [class.is-invalid]="isInvalid('insured_birthdate')">
+                        [class.is-invalid]="isInvalid('insured_birthdate')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1279,7 +1315,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.CUSTOMER_TYPE' | translate }} <span class="text-danger">*</span></label>
                       <select class="form-control form-control-rounded" formControlName="customer_type"
-                        [class.is-invalid]="isInvalid('customer_type')">
+                        [class.is-invalid]="isInvalid('customer_type')" [appConsultationValue]="!canEdit">
                         <option value="">-- Choisir --</option>
                         <option value="TSPM">Personne Morale</option>
                         <option value="TSPP">Personne Physique</option>
@@ -1291,7 +1327,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.CUSTOMER_PHONE' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="+237690000000"
-                        formControlName="customer_phone" [class.is-invalid]="isInvalid('customer_phone')">
+                        formControlName="customer_phone" [class.is-invalid]="isInvalid('customer_phone')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1299,7 +1335,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.CUSTOMER_EMAIL' | translate }} <span class="text-danger">*</span></label>
                       <input type="email" class="form-control form-control-rounded" placeholder="contact@abc.cm"
-                        formControlName="customer_email" [class.is-invalid]="isInvalid('customer_email')">
+                        formControlName="customer_email" [class.is-invalid]="isInvalid('customer_email')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">
                         {{ productionForm.get('customer_email')?.errors?.['email']
                         ? ('COMMON.EMAIL_INVALID' | translate)
@@ -1311,7 +1347,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.INSURED_PROFESSION' | translate }}</label>
                       <input type="text" class="form-control form-control-rounded" readonly
-                        [value]="productionForm.get('insured_profession_label')?.value || getProfessionLabel(productionForm.get('insured_profession')?.value)">
+                        [value]="productionForm.get('insured_profession_label')?.value || getProfessionLabel(productionForm.get('insured_profession')?.value)" [appConsultationValue]="!canEdit">
                       <input type="hidden" formControlName="insured_profession">
                       <input type="hidden" formControlName="insured_profession_label">
                     </div>
@@ -1339,7 +1375,7 @@
                       <label>{{ 'CERT_FORM.PLATE' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="LT-1234-AB"
                         formControlName="licence_plate" [class.is-invalid]="isInvalid('licence_plate')"
-                        style="text-transform:uppercase">
+                        style="text-transform:uppercase" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('licence_plate') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1347,7 +1383,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.CHASSIS' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="WVWZZZ3CZWE123456"
-                        formControlName="vehicle_chassis" [class.is-invalid]="isInvalid('vehicle_chassis')">
+                        formControlName="vehicle_chassis" [class.is-invalid]="isInvalid('vehicle_chassis')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('vehicle_chassis') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1355,7 +1391,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.BRAND' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="TOYOTA"
-                        formControlName="vehicle_brand" [class.is-invalid]="isInvalid('vehicle_brand')">
+                        formControlName="vehicle_brand" [class.is-invalid]="isInvalid('vehicle_brand')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1363,7 +1399,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.MODEL' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="COROLLA"
-                        formControlName="vehicle_model" [class.is-invalid]="isInvalid('vehicle_model')">
+                        formControlName="vehicle_model" [class.is-invalid]="isInvalid('vehicle_model')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1371,7 +1407,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.GROSS_WEIGHT' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" placeholder="0"
-                        formControlName="vehicle_gross_weight" [class.is-invalid]="isInvalid('vehicle_gross_weight')">
+                        formControlName="vehicle_gross_weight" [class.is-invalid]="isInvalid('vehicle_gross_weight')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1380,7 +1416,7 @@
                       <label>{{ 'CERT_FORM.CATEGORY' | translate }} <span class="text-danger">*</span></label>
                       <input type="text" class="form-control form-control-rounded" readonly
                         [class.is-invalid]="isInvalid('vehicle_category')"
-                        [value]="getCategoryLabel(productionForm.get('vehicle_category')?.value)">
+                        [value]="getCategoryLabel(productionForm.get('vehicle_category')?.value)" [appConsultationValue]="!canEdit">
                       <input type="hidden" formControlName="vehicle_category">
                       <div class="invalid-feedback">{{ getFieldError('vehicle_category') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
@@ -1389,7 +1425,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.SEATS' | translate }} <span class="text-danger">*</span></label>
                       <input type="number" class="form-control form-control-rounded" formControlName="nb_of_seats"
-                        [class.is-invalid]="isInvalid('nb_of_seats')">
+                        [class.is-invalid]="isInvalid('nb_of_seats')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1397,7 +1433,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.POWER' | translate }} <span class="text-danger">*</span></label>
                       <input type="number" class="form-control form-control-rounded" formControlName="fiscal_power"
-                        [class.is-invalid]="isInvalid('fiscal_power')">
+                        [class.is-invalid]="isInvalid('fiscal_power')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1405,7 +1441,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.ZONE' | translate }} <span class="text-danger">*</span></label>
                       <select class="form-control form-control-rounded" formControlName="circulation_zone"
-                        [class.is-invalid]="isInvalid('circulation_zone')">
+                        [class.is-invalid]="isInvalid('circulation_zone')" [appConsultationValue]="!canEdit">
                         <option value="A">Zone A</option>
                         <option value="B">Zone B</option>
                       </select>
@@ -1417,7 +1453,7 @@
                       <label>{{ 'CERT_FORM.FIRST_REG' | translate }} <span class="text-danger">*</span></label>
                       <input type="date" class="form-control form-control-rounded"
                         formControlName="vehicle_first_registration_date"
-                        [class.is-invalid]="isInvalid('vehicle_first_registration_date')">
+                        [class.is-invalid]="isInvalid('vehicle_first_registration_date')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1429,7 +1465,7 @@
                       </label>
                       <input type="number" class="form-control form-control-rounded" placeholder="0"
                         formControlName="vehicle_displacement"
-                        [class.is-invalid]="isInvalid('vehicle_displacement')">
+                        [class.is-invalid]="isInvalid('vehicle_displacement')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('vehicle_displacement') || ('CERT_FORM.DISPLACEMENT_REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1441,7 +1477,7 @@
                       </label>
                       <input type="number" class="form-control form-control-rounded" placeholder="0"
                         formControlName="payload_capacity"
-                        [class.is-invalid]="isInvalid('payload_capacity')">
+                        [class.is-invalid]="isInvalid('payload_capacity')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ 'CERT_FORM.PAYLOAD_CAPACITY_REQUIRED' | translate }}</div>
                     </div>
                   </div>
@@ -1451,7 +1487,7 @@
                       <div class="col-auto">
                         <div class="custom-control custom-switch">
                           <input type="checkbox" class="custom-control-input" id="civilLiability"
-                            formControlName="civil_liability">
+                            formControlName="civil_liability" [appConsultationValue]="!canEdit">
                           <label class="custom-control-label" for="civilLiability">
                             {{ 'CERT_FORM.CIVIL_LIABILITY' | translate }}
                           </label>
@@ -1460,7 +1496,7 @@
                       <div class="col-auto">
                         <div class="custom-control custom-switch">
                           <input type="checkbox" class="custom-control-input" id="dualControl"
-                            formControlName="vehicle_dual_control">
+                            formControlName="vehicle_dual_control" [appConsultationValue]="!canEdit">
                           <label class="custom-control-label" for="dualControl">
                             {{ 'CERT_FORM.VEHICLE_DUAL_CONTROL' | translate }}
                           </label>
@@ -1469,7 +1505,7 @@
                       <div class="col-auto">
                         <div class="custom-control custom-switch">
                           <input type="checkbox" class="custom-control-input" id="isUtility"
-                            formControlName="vehicle_is_utility">
+                            formControlName="vehicle_is_utility" [appConsultationValue]="!canEdit">
                           <label class="custom-control-label" for="isUtility">
                             {{ 'CERT_FORM.VEHICLE_IS_UTILITY' | translate }}
                           </label>
@@ -1478,7 +1514,7 @@
                       <div class="col-auto">
                         <div class="custom-control custom-switch">
                           <input type="checkbox" class="custom-control-input" id="engineType"
-                            formControlName="vehicle_engine_type">
+                            formControlName="vehicle_engine_type" [appConsultationValue]="!canEdit">
                           <label class="custom-control-label" for="engineType">
                             {{ 'CERT_FORM.VEHICLE_ENGINE_TYPE' | translate }}
                           </label>
@@ -1490,7 +1526,7 @@
                   <div class="col-12">
                     <div class="custom-control custom-switch mb-2">
                       <input type="checkbox" class="custom-control-input" id="hasTrailer"
-                        formControlName="vehicle_has_trailer">
+                        formControlName="vehicle_has_trailer" [appConsultationValue]="!canEdit">
                       <label class="custom-control-label" for="hasTrailer">
                         {{ 'CERT_FORM.HAS_TRAILER' | translate }}
                       </label>
@@ -1518,7 +1554,7 @@
                               <label [for]="'trailer-single-' + field.key">{{ field.label | translate }}</label>
                               <select *ngIf="field.type === 'select'; else trailerInput" class="form-control form-control-rounded"
                                 [id]="'trailer-single-' + field.key" [formControlName]="field.key"
-                                [class.is-invalid]="isInvalid(field.key)">
+                                [class.is-invalid]="isInvalid(field.key)" [appConsultationValue]="!canEdit">
                                 <option value="">{{ 'CERT_FORM.TRAILER.NOT_PROVIDED' | translate }}</option>
                                 <option value="GV08">{{ 'CERT_FORM.TRAILER.TRAILER' | translate }}</option>
                                 <option value="GV10">{{ 'CERT_FORM.TRAILER.SEMI_TRAILER' | translate }}</option>
@@ -1528,7 +1564,7 @@
                                   [type]="field.type" [formControlName]="field.key"
                                   [attr.min]="field.type === 'number' ? 0 : null"
                                   [placeholder]="'CERT_FORM.TRAILER.NOT_PROVIDED' | translate"
-                                  [class.is-invalid]="isInvalid(field.key)">
+                                  [class.is-invalid]="isInvalid(field.key)" [appConsultationValue]="!canEdit">
                               </ng-template>
                               <div class="invalid-feedback">{{ getFieldError(field.key) || ('CERT_FORM.TRAILER.INVALID' | translate) }}</div>
                             </div>
@@ -1573,7 +1609,7 @@
                         <span class="text-danger" *ngIf="isPhysique()">*</span>
                       </label>
                       <input type="text" class="form-control form-control-rounded" placeholder="Paul Kamga"
-                        formControlName="driver_name" [class.is-invalid]="isInvalid('driver_name')">
+                        formControlName="driver_name" [class.is-invalid]="isInvalid('driver_name')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('driver_name') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1584,7 +1620,7 @@
                         <span class="text-danger" *ngIf="isPhysique()">*</span>
                       </label>
                       <input type="text" class="form-control form-control-rounded" placeholder="B450245"
-                        formControlName="driver_permis" [class.is-invalid]="isInvalid('driver_permis')">
+                        formControlName="driver_permis" [class.is-invalid]="isInvalid('driver_permis')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('driver_permis') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1596,7 +1632,7 @@
                       </label>
                       <input type="text" class="form-control form-control-rounded" placeholder="A,B,C..."
                         formControlName="driver_permis_categorie"
-                        [class.is-invalid]="isInvalid('driver_permis_categorie')">
+                        [class.is-invalid]="isInvalid('driver_permis_categorie')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('driver_permis_categorie') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1607,7 +1643,7 @@
                         <span class="text-danger" *ngIf="isPhysique()">*</span>
                       </label>
                       <input type="date" class="form-control form-control-rounded" formControlName="driver_birthdate"
-                        [class.is-invalid]="isInvalid('driver_birthdate')">
+                        [class.is-invalid]="isInvalid('driver_birthdate')" [appConsultationValue]="!canEdit">
                       <div class="invalid-feedback">{{ getFieldError('driver_birthdate') || ('CERT_FORM.REQUIRED' | translate) }}</div>
                     </div>
                   </div>
@@ -1615,7 +1651,7 @@
                     <div class="form-group">
                       <label>{{ 'CERT_FORM.DRIVER_LICENSE_DATE' | translate }}</label>
                       <input type="date" class="form-control form-control-rounded"
-                        formControlName="driver_licence_issued_at">
+                        formControlName="driver_licence_issued_at" [appConsultationValue]="!canEdit">
                     </div>
                   </div>
                 </div>
@@ -1724,7 +1760,7 @@
 
             <div class="card-footer p-3">
               <button type="submit" class="btn btn-primary btn-block btn-submit elevation-2"
-                [disabled]="isSubmitting || (viewMode === 'fleet' && selectedCount === 0)">
+                [disabled]="isSubmitting || stockBlocksSubmission || (viewMode === 'fleet' && selectedCount === 0)">
                 <span *ngIf="isSubmitting" class="spinner-border spinner-border-sm mr-2"></span>
                 <i *ngIf="!isSubmitting" class="fas fa-paper-plane mr-2"></i>
                 <ng-container *ngIf="!isSubmitting">
