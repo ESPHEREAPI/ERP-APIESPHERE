@@ -18,6 +18,19 @@ spring:
           clone-on-start: false
           force-pull: true
           shallow: true
+          # Isolate the administration service; other applications keep their existing routing.
+          repos:
+            administration:
+              pattern: esphere-ass-microservice-admin/*
+              uri: ${GIT_CONFIG_URI:https://github.com/ESPHEREAPI/ERP-APIESPHERE.git}
+              default-label: ${GIT_CONFIG_BRANCH:main}
+              search-paths: esphere-ass-api/esphere-ass-administration-api/src/main/resources
+              timeout: 30
+              clone-on-start: false
+              force-pull: true
+              username: ${GIT_USERNAME:}
+              password: ${GIT_PASSWORD:}
+              skip-ssl-validation: false
           username: ${GIT_USERNAME:}
           password: ${GIT_PASSWORD:}
           skip-ssl-validation: false
